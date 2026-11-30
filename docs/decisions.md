@@ -596,3 +596,135 @@ await _respawner.ResetAsync(connection);
 4. The shared fixture is injected through the constructor parameter. It is the same object
    instance for every test in the collection. Any mutable state on it (like `FakeEmailSender`)
    must either be reset per-test (via `InitializeAsync`) or be thread-safe.
+
+---
+
+## 7. Cursor Pagination in `MessagingService.GetMessages` (`before` / `after`)
+
+### The Problem With Offset Pagination (`Skip` / `Take`) in Live Chat
+
+In a real-time chat, new messages arrive continuously at the newest end of the list. Traditional
+page-number / offset pagination (`Skip(page * size).Take(size)` → `OFFSET N LIMIT M`) breaks under
+live writes in two ways:
+
+1. **Duplicate messages on scroll:**
+   Suppose the database holds messages `[108, 107, 106, 105, 104, 103]` (newest first) and the client
+   loads page 1 (`Skip(0).Take(3)` → `[108, 107, 106]`). While the user reads, two new messages
+   (`110, 109`) arrive. The list is now `[110, 109, 108, 107, 106, 105, 104, 103]`. When the user
+   scrolls up for page 2 (`Skip(3).Take(3)`), PostgreSQL skips `110, 109, 108` and returns
+   `[107, 106, 105]` — duplicating `107` and `106` on screen.
+2. **Degrading performance:**
+   `OFFSET 10000` forces PostgreSQL to scan and discard 10,000 rows on every request.
+
+### The Decision: Keyset / Cursor Pagination
+
+`GET /api/conversations/{id}/messages?before={msgId}&after={msgId}&limit={1..50}` uses an existing
+message ID as a stable anchor instead of a row offset:
+
+- **`before`**: fetch older history (scroll up)
+- **`after`**: fetch missed newer messages (reconnect catch-up)
+- **`limit`**: page size, clamped via `Math.Clamp(limit, 1, 50)` (default `30`)
+
+This pairs directly with the composite index `(ConversationId, SentAt DESC, Id DESC)` configured in
+`ApplicationContext`, letting PostgreSQL jump straight to the anchor without scanning skipped rows.
+
+### Walkthrough With Concrete Examples
+
+Assume conversation `#1` currently holds 8 messages in PostgreSQL:
+
+| `Id` | `SentAt` | `Text` |
+| :---: | :--- | :--- |
+| `101` | 10:01 | `"First"` |
+| `102` | 10:02 | `"Second"` |
+| `103` | 10:03 | `"Third"` |
+| `104` | 10:04 | `"Fourth"` |
+| `105` | 10:05 | `"Fifth"` |
+| `106` | 10:06 | `"Sixth"` |
+| `107` | 10:07 | `"Seventh"` |
+| `108` | 10:08 | `"Eighth"` |
+
+*(Examples below use `limit=3` for brevity; the default in production is `30`.)*
+
+#### Mode 1 — Initial Load (no `before`, no `after`)
+
+The user opens `/messages/1` and needs the 3 most recent messages.
+
+```http
+GET /api/conversations/1/messages?limit=3
+```
+
+```sql
+SELECT * FROM "Messages"
+WHERE "ConversationId" = 1
+ORDER BY "SentAt" DESC, "Id" DESC
+LIMIT 3;
+```
+
+- **Response (newest → oldest):** `[108, 107, 106]`
+- **Client (`stores/chat.ts`):** Reverses the array to render oldest-top / newest-bottom
+  (`[106, 107, 108]`). Because `response.length === limit`, it sets `hasMore = true` and shows the
+  **"Load older messages"** button.
+
+#### Mode 2 — Loading Older History (`before` cursor)
+
+While the user reads `[106, 107, 108]`, two new messages (`109`, `110`) arrive over SignalR. The
+screen now shows `[106, 107, 108, 109, 110]`.
+
+The user clicks **"Load older messages"**. The client takes the **oldest real message ID on screen
+(`106`)** and requests:
+
+```http
+GET /api/conversations/1/messages?before=106&limit=3
+```
+
+```sql
+SELECT * FROM "Messages"
+WHERE "ConversationId" = 1 AND "Id" < 106
+ORDER BY "SentAt" DESC, "Id" DESC
+LIMIT 3;
+```
+
+- **Response (newest → oldest):** `[105, 104, 103]`
+- **Client:** Reverses to `[103, 104, 105]` and prepends above `106` → screen shows
+  `[103, 104, 105, 106, 107, 108, 109, 110]` with **zero duplicates**, even though `109` and `110`
+  arrived mid-scroll.
+- Clicking **"Load older messages"** again (`?before=103&limit=3`) returns `[102, 101]`
+  (`length < limit`), so the client sets `hasMore = false` and hides the button.
+
+#### Mode 3 — Reconnect Catch-Up (`after` cursor)
+
+Suppose the user's connection drops while `110` is the newest message on screen, and messages
+`111, 112, 113, 114` are sent while they are offline. When SignalR reconnects,
+`catchUpAfterReconnect()` takes the **newest ID on screen (`110`)** and requests:
+
+```http
+GET /api/conversations/1/messages?after=110&limit=3
+```
+
+```sql
+SELECT * FROM "Messages"
+WHERE "ConversationId" = 1 AND "Id" > 110
+ORDER BY "SentAt" ASC, "Id" ASC
+LIMIT 3;
+```
+
+- **Response (oldest → newest):** `[111, 112, 113]`
+
+**Why the sort direction flips to `ASC` for `after`:**
+If `after` sorted `DESC` like `before` does, `LIMIT 3` would return `[114, 113, 112]`, permanently
+skipping message `111` and creating a silent gap in the middle of the chat (`110` jumping straight
+to `112`). Sorting `ASC` guarantees the client receives missed messages in exact chronological
+order starting immediately after `110`, and a follow-up `?after=113` fetches `[114]` cleanly.
+
+### Implementation Details & Guardrails
+
+- **Tie-breaking with `Id`:** Ordering by `(SentAt, Id)` ensures deterministic ordering even if two
+  messages share the exact same `SentAt` timestamp, and matches the composite index.
+- **Monotonic ID assumption:** Filtering by `m.Id < before` / `m.Id > after` relies on PostgreSQL's
+  monotonically increasing `BIGSERIAL` identity column matching insertion order. (If IDs were ever
+  changed to random UUIDs, the cursor would need to encode `(SentAt, Id)` together.)
+- **Precedence & clamping:** If both `after` and `before` are supplied, `after` takes precedence.
+  `limit` is always clamped to `[1, 50]`.
+- **Authorization:** Before querying `Messages`, `GetMessages` loads the `Conversation` with
+  `AsNoTracking()` and verifies `conversation.IsParticipant(currentUserId)`, returning `404` for
+  missing conversations and `403` for non-participants.
