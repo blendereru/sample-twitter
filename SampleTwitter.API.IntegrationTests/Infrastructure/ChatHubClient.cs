@@ -9,6 +9,7 @@ namespace SampleTwitter.API.IntegrationTests.Infrastructure;
 public sealed class ChatHubClient : IAsyncDisposable
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HubConnection _connection;
     private readonly Channel<MessageResponse> _messages = Channel.CreateUnbounded<MessageResponse>();
@@ -20,8 +21,17 @@ public sealed class ChatHubClient : IAsyncDisposable
     {
         _connection = connection;
 
-        _connection.On<MessageResponse>("MessageReceived", msg => _messages.Writer.TryWrite(msg));
-        _connection.On<JsonElement>("MessageReceived", raw => _rawMessages.Writer.TryWrite(raw));
+        _connection.On<JsonElement>("MessageReceived", raw =>
+        {
+            var cloned = raw.Clone();
+            _rawMessages.Writer.TryWrite(cloned);
+
+            var message = cloned.Deserialize<MessageResponse>(WebJsonOptions);
+            if (message is not null)
+            {
+                _messages.Writer.TryWrite(message);
+            }
+        });
         _connection.On<ConversationReadDto>("ConversationRead", receipt => _readReceipts.Writer.TryWrite(receipt));
         _connection.On<TypingDto>("TypingStarted", typing => _typingEvents.Writer.TryWrite(typing));
     }
