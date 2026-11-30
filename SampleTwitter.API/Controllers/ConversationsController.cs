@@ -23,6 +23,14 @@ public class ConversationsController : ControllerBase
     /// <summary>
     /// Starts a 1:1 conversation with another user, or returns the existing conversation if one already exists.
     /// </summary>
+    /// <param name="request">The request containing the ID of the recipient user.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="201">A new conversation was created successfully; returns the conversation representation.</response>
+    /// <response code="200">A conversation between the two users already exists; returns the existing conversation representation.</response>
+    /// <response code="400">The request failed validation (e.g. non-positive recipient ID, or attempting to start a conversation with yourself).</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="404">No user exists with the specified recipient ID.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(ConversationResponse), StatusCodes.Status201Created)]
@@ -30,6 +38,7 @@ public class ConversationsController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> StartConversation(StartConversationRequest request, CancellationToken ct)
     {
         var currentUserId = GetCurrentUserId();
@@ -56,9 +65,14 @@ public class ConversationsController : ControllerBase
     /// <summary>
     /// Returns the authenticated user's conversation inbox ordered by the most recent activity.
     /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">Conversation inbox returned successfully.</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<ConversationResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetConversations(CancellationToken ct)
     {
         var currentUserId = GetCurrentUserId();
@@ -90,13 +104,24 @@ public class ConversationsController : ControllerBase
     }
 
     /// <summary>
-    /// Returns paginated messages for a conversation.
+    /// Returns cursor-paginated messages for a conversation. Only participants of the conversation may view its messages.
     /// </summary>
+    /// <param name="id">The ID of the conversation whose messages to retrieve.</param>
+    /// <param name="before">Optional cursor message ID to fetch older messages (returned newest-first).</param>
+    /// <param name="after">Optional cursor message ID to catch up on newer messages (returned oldest-first).</param>
+    /// <param name="limit">Maximum number of messages to return (clamped between 1 and 50; default 30).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">Messages returned successfully.</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation.</response>
+    /// <response code="404">No conversation exists with the given ID.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
     [HttpGet("{id:long}/messages")]
     [ProducesResponseType(typeof(IReadOnlyList<MessageResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetMessages(
         long id,
         [FromQuery] long? before = null,
@@ -121,8 +146,17 @@ public class ConversationsController : ControllerBase
     }
 
     /// <summary>
-    /// Sends a message in an existing conversation.
+    /// Sends a message in an existing conversation and pushes a real-time notification to participants.
     /// </summary>
+    /// <param name="id">The ID of the conversation to send the message in.</param>
+    /// <param name="request">The message content (non-empty, up to 1000 characters).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="201">The message was sent successfully; returns the created message representation.</response>
+    /// <response code="400">The request body failed validation (e.g. blank message text or exceeds 1000 characters).</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation.</response>
+    /// <response code="404">No conversation exists with the given ID.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
     [HttpPost("{id:long}/messages")]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status201Created)]
@@ -130,6 +164,7 @@ public class ConversationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> SendMessage(long id, SendMessageRequest request, CancellationToken ct)
     {
         var currentUserId = GetCurrentUserId();
@@ -149,13 +184,21 @@ public class ConversationsController : ControllerBase
     }
 
     /// <summary>
-    /// Marks all messages in a conversation as read for the authenticated user.
+    /// Marks all unread messages in a conversation as read for the authenticated user and notifies the other participant.
     /// </summary>
+    /// <param name="id">The ID of the conversation to mark as read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="204">The conversation was marked as read successfully.</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation.</response>
+    /// <response code="404">No conversation exists with the given ID.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
     [HttpPost("{id:long}/read")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> MarkAsRead(long id, CancellationToken ct)
     {
         var currentUserId = GetCurrentUserId();
