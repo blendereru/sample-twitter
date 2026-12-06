@@ -54,8 +54,7 @@ public class ConversationsController : ControllerBase
             result.CreatedAt,
             result.LastMessageAt,
             LastMessage: null,
-            UnreadCount: 0,
-            OtherParticipantLastReadAt: null);
+            UnreadCount: 0);
 
         return result.IsNew
             ? CreatedAtAction(nameof(GetMessages), new { id = result.Id }, response)
@@ -97,8 +96,7 @@ public class ConversationsController : ControllerBase
                     c.LastMessage.Text,
                     c.LastMessage.SentAt,
                     c.LastMessage.ReadAt),
-            c.UnreadCount,
-            c.OtherParticipantLastReadAt)).ToList();
+            c.UnreadCount)).ToList();
 
         return Ok(response);
     }

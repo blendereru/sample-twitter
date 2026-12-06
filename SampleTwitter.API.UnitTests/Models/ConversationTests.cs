@@ -24,8 +24,6 @@ public class ConversationTests
         Assert.Equal(expectedB, conversation.ParticipantBId);
         Assert.Equal(FixedNow, conversation.CreatedAt);
         Assert.Null(conversation.LastMessageAt);
-        Assert.Null(conversation.ParticipantALastReadAt);
-        Assert.Null(conversation.ParticipantBLastReadAt);
     }
 
     [Fact]
@@ -119,70 +117,15 @@ public class ConversationTests
     }
 
     [Fact]
-    public void SendMessage_AdvancesSendersOwnReadMarkerOnly()
-    {
-        // Arrange
-        var conversation = Conversation.Start(1, 2, FixedNow);
-        var firstSentAt = FixedNow.AddMinutes(5);
-        var secondSentAt = FixedNow.AddMinutes(10);
-
-        // Act
-        conversation.SendMessage(1, "from A", firstSentAt);
-
-        // Assert
-        Assert.Equal(firstSentAt, conversation.ParticipantALastReadAt);
-        Assert.Null(conversation.ParticipantBLastReadAt);
-
-        // Act
-        conversation.SendMessage(2, "from B", secondSentAt);
-
-        // Assert
-        Assert.Equal(firstSentAt, conversation.ParticipantALastReadAt);
-        Assert.Equal(secondSentAt, conversation.ParticipantBLastReadAt);
-    }
-
-    [Fact]
-    public void MarkAsRead_ByParticipant_SetsOnlyThatParticipantsMarker()
-    {
-        // Arrange
-        var conversation = Conversation.Start(1, 2, FixedNow);
-        var readAt = FixedNow.AddMinutes(3);
-
-        // Act
-        conversation.MarkAsRead(2, readAt);
-
-        // Assert
-        Assert.Null(conversation.ParticipantALastReadAt);
-        Assert.Equal(readAt, conversation.ParticipantBLastReadAt);
-    }
-
-    [Fact]
-    public void MarkAsRead_IsIdempotentAndNeverMovesBackwards()
-    {
-        // Arrange
-        var conversation = Conversation.Start(1, 2, FixedNow);
-        var laterTime = FixedNow.AddMinutes(10);
-        var earlierTime = FixedNow.AddMinutes(5);
-
-        // Act
-        conversation.MarkAsRead(1, laterTime);
-        conversation.MarkAsRead(1, laterTime);
-        conversation.MarkAsRead(1, earlierTime);
-
-        // Assert
-        Assert.Equal(laterTime, conversation.ParticipantALastReadAt);
-    }
-
-    [Fact]
     public void MarkAsRead_ByNonParticipant_ThrowsForbiddenException()
     {
         // Arrange
         var conversation = Conversation.Start(1, 2, FixedNow);
+        var message = conversation.SendMessage(1, "Hello", FixedNow.AddMinutes(1));
 
         // Act & Assert
-        Assert.Throws<ForbiddenException>(() => conversation.MarkAsRead(99, FixedNow.AddMinutes(1)));
-        Assert.Null(conversation.ParticipantALastReadAt);
-        Assert.Null(conversation.ParticipantBLastReadAt);
+        Assert.Throws<ForbiddenException>(() => conversation.MarkAsRead(99, FixedNow.AddMinutes(2)));
+        Assert.Null(message.ReadAt);
     }
 
     [Fact]
@@ -218,17 +161,19 @@ public class ConversationTests
         var secondReadAt = FixedNow.AddMinutes(15);
 
         // Act: B reads at +5m
-        conversation.MarkAsRead(2, firstReadAt);
+        var returnedFirstReadAt = conversation.MarkAsRead(2, firstReadAt);
 
         // Assert: msg1 is stamped at firstReadAt; msgFromB (sent by reader) and msg2 (sent after +5m) stay null
+        Assert.Equal(firstReadAt, returnedFirstReadAt);
         Assert.Equal(firstReadAt, msg1.ReadAt);
         Assert.Null(msgFromB.ReadAt);
         Assert.Null(msg2.ReadAt);
 
         // Act: B reads again at +15m
-        conversation.MarkAsRead(2, secondReadAt);
+        var returnedSecondReadAt = conversation.MarkAsRead(2, secondReadAt);
 
         // Assert: msg1 preserves its original ReadAt; msg2 gets secondReadAt
+        Assert.Equal(secondReadAt, returnedSecondReadAt);
         Assert.Equal(firstReadAt, msg1.ReadAt);
         Assert.Equal(secondReadAt, msg2.ReadAt);
         Assert.Null(msgFromB.ReadAt);

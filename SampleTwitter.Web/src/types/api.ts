@@ -273,7 +273,6 @@ export interface ConversationResponse {
   lastMessageAt?: string | null;
   lastMessage?: MessageResponse | null;
   unreadCount: number;
-  otherParticipantLastReadAt?: string | null;
 }
 
 export interface StartConversationRequest {

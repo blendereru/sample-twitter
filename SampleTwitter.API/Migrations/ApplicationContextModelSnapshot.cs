@@ -57,14 +57,8 @@ namespace SampleTwitter.API.Migrations
                     b.Property<long>("ParticipantAId")
                         .HasColumnType("bigint");
 
-                    b.Property<DateTimeOffset?>("ParticipantALastReadAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<long>("ParticipantBId")
                         .HasColumnType("bigint");
-
-                    b.Property<DateTimeOffset?>("ParticipantBLastReadAt")
-                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 

@@ -235,14 +235,22 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function handleConversationRead(receipt: ConversationReadDto) {
+    if (receipt.readerId === authStore.currentUserId) return;
+
+    const readTime = new Date(receipt.readAt).getTime();
+
     const conv = conversations.value.find((c) => c.id === receipt.conversationId);
-    if (conv && receipt.readerId !== authStore.currentUserId) {
-      conv.otherParticipantLastReadAt = receipt.readAt;
+    if (
+      conv?.lastMessage &&
+      conv.lastMessage.senderId !== receipt.readerId &&
+      !conv.lastMessage.readAt &&
+      new Date(conv.lastMessage.sentAt).getTime() <= readTime
+    ) {
+      conv.lastMessage.readAt = receipt.readAt;
     }
 
     const list = messagesByConversation.value[receipt.conversationId];
-    if (list && receipt.readerId !== authStore.currentUserId) {
-      const readTime = new Date(receipt.readAt).getTime();
+    if (list) {
       for (const msg of list) {
         if (
           msg.senderId !== receipt.readerId &&

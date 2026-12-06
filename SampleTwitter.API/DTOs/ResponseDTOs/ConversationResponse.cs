@@ -6,5 +6,4 @@ public record ConversationResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastMessageAt,
     MessageResponse? LastMessage,
-    int UnreadCount,
-    DateTimeOffset? OtherParticipantLastReadAt);
+    int UnreadCount);

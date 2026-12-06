@@ -81,12 +81,7 @@ function formatFullReadTime(dateStr: string): string {
 }
 
 function getMessageReadAt(msg: MessageResponse): string | null {
-  if (msg.readAt) return msg.readAt;
-  const otherLastRead = conversation.value?.otherParticipantLastReadAt;
-  if (otherLastRead && new Date(otherLastRead).getTime() >= new Date(msg.sentAt).getTime()) {
-    return otherLastRead;
-  }
-  return null;
+  return msg.readAt ?? null;
 }
 
 function isMessageReadByOther(msg: MessageResponse): boolean {

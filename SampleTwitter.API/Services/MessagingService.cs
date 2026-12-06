@@ -136,13 +136,7 @@ public class MessagingService : IMessagingService
                         m.SentAt,
                         m.ReadAt))
                     .FirstOrDefault(),
-                c.Messages.Count(m =>
-                    m.SenderId != currentUserId &&
-                    ((c.ParticipantAId == currentUserId ? c.ParticipantALastReadAt : c.ParticipantBLastReadAt) == null ||
-                     m.SentAt > (c.ParticipantAId == currentUserId ? c.ParticipantALastReadAt : c.ParticipantBLastReadAt))),
-                c.ParticipantAId == currentUserId
-                    ? c.ParticipantBLastReadAt
-                    : c.ParticipantALastReadAt))
+                c.Messages.Count(m => m.SenderId != currentUserId && m.ReadAt == null)))
             .ToListAsync(ct);
 
         return conversations;
@@ -295,10 +289,9 @@ public class MessagingService : IMessagingService
             throw new ConversationNotFoundException($"Conversation with id {conversationId} was not found.");
         }
 
-        conversation.MarkAsRead(currentUserId);
+        var readAt = conversation.MarkAsRead(currentUserId);
         await _applicationContext.SaveChangesAsync(ct);
 
-        var readAt = conversation.GetLastReadAt(currentUserId)!.Value;
         var recipientId = conversation.GetOtherParticipantId(currentUserId);
 
         try

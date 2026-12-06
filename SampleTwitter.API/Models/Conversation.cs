@@ -13,8 +13,6 @@ public class Conversation
     public User ParticipantB { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? LastMessageAt { get; private set; }
-    public DateTimeOffset? ParticipantALastReadAt { get; private set; }
-    public DateTimeOffset? ParticipantBLastReadAt { get; private set; }
     public IReadOnlyCollection<Message> Messages => _messages;
 
     /// <summary>
@@ -66,21 +64,6 @@ public class Conversation
         throw new ForbiddenException($"User {userId} is not a participant in conversation {Id}.");
     }
 
-    public DateTimeOffset? GetLastReadAt(long userId)
-    {
-        if (userId == ParticipantAId)
-        {
-            return ParticipantALastReadAt;
-        }
-
-        if (userId == ParticipantBId)
-        {
-            return ParticipantBLastReadAt;
-        }
-
-        throw new ForbiddenException($"User {userId} is not a participant in conversation {Id}.");
-    }
-
     public Message SendMessage(long senderId, string? text, DateTimeOffset? now = null)
     {
         EnsureParticipant(senderId);
@@ -104,17 +87,15 @@ public class Conversation
 
         _messages.Add(message);
         LastMessageAt = sentAt;
-        AdvanceReadMarker(senderId, sentAt);
 
         return message;
     }
 
-    public void MarkAsRead(long readerId, DateTimeOffset? now = null)
+    public DateTimeOffset MarkAsRead(long readerId, DateTimeOffset? now = null)
     {
         EnsureParticipant(readerId);
 
         var readAt = now ?? DateTimeOffset.UtcNow;
-        AdvanceReadMarker(readerId, readAt);
 
         foreach (var message in _messages)
         {
@@ -123,6 +104,8 @@ public class Conversation
                 message.MarkRead(readAt);
             }
         }
+
+        return readAt;
     }
 
     private void EnsureParticipant(long userId)
@@ -130,24 +113,6 @@ public class Conversation
         if (!IsParticipant(userId))
         {
             throw new ForbiddenException($"User {userId} is not a participant in conversation {Id}.");
-        }
-    }
-
-    private void AdvanceReadMarker(long userId, DateTimeOffset timestamp)
-    {
-        if (userId == ParticipantAId)
-        {
-            if (ParticipantALastReadAt is null || timestamp > ParticipantALastReadAt)
-            {
-                ParticipantALastReadAt = timestamp;
-            }
-        }
-        else if (userId == ParticipantBId)
-        {
-            if (ParticipantBLastReadAt is null || timestamp > ParticipantBLastReadAt)
-            {
-                ParticipantBLastReadAt = timestamp;
-            }
         }
     }
 }

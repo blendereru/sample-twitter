@@ -6,5 +6,4 @@ public record ConversationSummaryResult(
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastMessageAt,
     MessageResult? LastMessage,
-    int UnreadCount,
-    DateTimeOffset? OtherParticipantLastReadAt);
+    int UnreadCount);
