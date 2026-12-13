@@ -37,4 +37,10 @@ public interface IMessagingService
         long conversationId,
         long currentUserId,
         CancellationToken ct = default);
+
+    Task<MessageResult> GetMessage(
+        long conversationId,
+        long messageId,
+        long currentUserId,
+        CancellationToken ct = default);
 }

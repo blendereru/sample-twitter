@@ -144,6 +144,41 @@ public class ConversationsController : ControllerBase
     }
 
     /// <summary>
+    /// Returns a single message by ID within a conversation. Only participants of the conversation may view it.
+    /// </summary>
+    /// <param name="id">The ID of the conversation containing the message.</param>
+    /// <param name="messageId">The ID of the message to retrieve.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">Message returned successfully.</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation.</response>
+    /// <response code="404">No conversation or message exists with the given IDs.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
+    [HttpGet("{id:long}/messages/{messageId:long}")]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetMessage(long id, long messageId, CancellationToken ct)
+    {
+        var currentUserId = GetCurrentUserId();
+
+        var message = await _messagingService.GetMessage(id, messageId, currentUserId, ct);
+
+        var response = new MessageResponse(
+            message.Id,
+            message.ConversationId,
+            message.SenderId,
+            message.SenderUsername,
+            message.Text,
+            message.SentAt,
+            message.ReadAt);
+
+        return Ok(response);
+    }
+
+    /// <summary>
     /// Sends a message in an existing conversation and pushes a real-time notification to participants.
     /// </summary>
     /// <param name="id">The ID of the conversation to send the message in.</param>
@@ -178,7 +213,10 @@ public class ConversationsController : ControllerBase
             result.SentAt,
             result.ReadAt);
 
-        return CreatedAtAction(nameof(GetMessages), new { id = result.ConversationId }, response);
+        return CreatedAtAction(
+            nameof(GetMessage),
+            new { id = result.ConversationId, messageId = result.Id },
+            response);
     }
 
     /// <summary>

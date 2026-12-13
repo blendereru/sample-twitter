@@ -329,6 +329,57 @@ public class MessagingService : IMessagingService
         return conversation.GetOtherParticipantId(currentUserId);
     }
 
+    public async Task<MessageResult> GetMessage(
+        long conversationId,
+        long messageId,
+        long currentUserId,
+        CancellationToken ct = default)
+    {
+        var conversation = await _applicationContext.Conversations
+            .AsNoTracking()
+            .SingleOrDefaultAsync(c => c.Id == conversationId, ct);
+
+        if (conversation is null)
+        {
+            _logger.LogWarning("Get message failed — conversation {ConversationId} not found", conversationId);
+            throw new ConversationNotFoundException($"Conversation with id {conversationId} was not found.");
+        }
+
+        if (!conversation.IsParticipant(currentUserId))
+        {
+            _logger.LogWarning(
+                "Get message forbidden — user {UserId} is not a participant in conversation {ConversationId}",
+                currentUserId,
+                conversationId);
+            throw new ForbiddenException($"User {currentUserId} is not a participant in conversation {conversationId}.");
+        }
+
+        var message = await _applicationContext.Messages
+            .AsNoTracking()
+            .Where(m => m.Id == messageId && m.ConversationId == conversationId)
+            .Select(m => new MessageResult(
+                m.Id,
+                m.ConversationId,
+                m.SenderId,
+                m.Sender.Username,
+                m.Text,
+                m.SentAt,
+                m.ReadAt))
+            .SingleOrDefaultAsync(ct);
+
+        if (message is null)
+        {
+            _logger.LogWarning(
+                "Get message failed — message {MessageId} not found in conversation {ConversationId}",
+                messageId,
+                conversationId);
+            throw new MessageNotFoundException(
+                $"Message with id {messageId} was not found in conversation {conversationId}.");
+        }
+
+        return message;
+    }
+
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)
     {
         return ex.InnerException is PostgresException pgEx

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import {
   getConversations,
+  getMessage as apiGetMessage,
   getMessages,
   markConversationAsRead,
   sendMessage as apiSendMessage,
@@ -373,6 +374,35 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  async function refreshMessage(
+    conversationId: number,
+    messageId: number
+  ): Promise<MessageResponse | null> {
+    if (messageId <= 0) return null;
+
+    try {
+      const fresh = await apiGetMessage(conversationId, messageId);
+      const list = messagesByConversation.value[conversationId];
+      if (list) {
+        const idx = list.findIndex((m) => m.id === fresh.id);
+        if (idx !== -1) {
+          messagesByConversation.value[conversationId] = list.map((m) =>
+            m.id === fresh.id ? fresh : m
+          );
+        }
+      }
+
+      const conv = conversations.value.find((c) => c.id === conversationId);
+      if (conv?.lastMessage && conv.lastMessage.id === fresh.id) {
+        conv.lastMessage = fresh;
+      }
+
+      return fresh;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     conversations,
     messagesByConversation,
@@ -389,6 +419,7 @@ export const useChatStore = defineStore('chat', () => {
     openConversation,
     closeConversation,
     loadOlderMessages,
+    refreshMessage,
     sendMessage,
     markAsRead,
     notifyTyping,

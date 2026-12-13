@@ -27,6 +27,13 @@ export async function getMessages(
   return data;
 }
 
+export async function getMessage(conversationId: number, messageId: number): Promise<MessageResponse> {
+  const { data } = await apiClient.get<MessageResponse>(
+    `/conversations/${conversationId}/messages/${messageId}`
+  );
+  return data;
+}
+
 export async function sendMessage(conversationId: number, text: string): Promise<MessageResponse> {
   const payload: SendMessageRequest = { text };
   const { data } = await apiClient.post<MessageResponse>(`/conversations/${conversationId}/messages`, payload);

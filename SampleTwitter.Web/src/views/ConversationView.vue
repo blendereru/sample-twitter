@@ -27,6 +27,7 @@ const error = ref<string | null>(null);
 const sendError = ref<string | null>(null);
 const bottomAnchorRef = ref<HTMLElement | null>(null);
 const activeMenuMessageId = ref<number | null>(null);
+const loadingMessageDetailsId = ref<number | null>(null);
 const copiedMessageId = ref<number | null>(null);
 
 const remainingChars = computed(() => 1000 - messageText.value.length);
@@ -88,9 +89,23 @@ function isMessageReadByOther(msg: MessageResponse): boolean {
   return getMessageReadAt(msg) !== null;
 }
 
-function toggleMessageMenu(messageId: number, pending?: boolean) {
+async function toggleMessageMenu(messageId: number, pending?: boolean) {
   if (pending) return;
-  activeMenuMessageId.value = activeMenuMessageId.value === messageId ? null : messageId;
+
+  if (activeMenuMessageId.value === messageId) {
+    activeMenuMessageId.value = null;
+    return;
+  }
+
+  activeMenuMessageId.value = messageId;
+  loadingMessageDetailsId.value = messageId;
+  try {
+    await chatStore.refreshMessage(conversationId.value, messageId);
+  } finally {
+    if (loadingMessageDetailsId.value === messageId) {
+      loadingMessageDetailsId.value = null;
+    }
+  }
 }
 
 function closeMessageMenu() {
@@ -307,10 +322,22 @@ onUnmounted(() => {
           v-if="activeMenuMessageId === msg.id"
           @click.stop
           :class="[
-            'mt-1.5 z-30 min-w-[210px] bg-black border border-neutral-800 rounded-2xl shadow-2xl py-1.5 overflow-hidden select-none',
+            'mt-1.5 z-30 min-w-[220px] bg-black border border-neutral-800 rounded-2xl shadow-2xl py-1.5 overflow-hidden select-none',
             msg.senderId === authStore.currentUserId ? 'self-end' : 'self-start'
           ]"
         >
+          <div class="px-3.5 py-2 text-xs flex items-center gap-2.5 border-b border-neutral-800/80">
+            <Clock class="w-4 h-4 text-neutral-400 shrink-0" />
+            <div class="flex flex-col flex-1 min-w-0">
+              <span class="font-semibold text-neutral-200">Sent</span>
+              <span class="text-neutral-400">{{ formatFullReadTime(msg.sentAt) }}</span>
+            </div>
+            <Loader2
+              v-if="loadingMessageDetailsId === msg.id"
+              class="w-3.5 h-3.5 text-neutral-500 animate-spin shrink-0"
+            />
+          </div>
+
           <div
             v-if="msg.senderId === authStore.currentUserId"
             class="px-3.5 py-2 text-xs flex items-center gap-2.5 border-b border-neutral-800/80"
@@ -339,11 +366,22 @@ onUnmounted(() => {
             v-else
             class="px-3.5 py-2 text-xs flex items-center gap-2.5 border-b border-neutral-800/80"
           >
-            <Clock class="w-4 h-4 text-neutral-400 shrink-0" />
-            <div class="flex flex-col">
-              <span class="font-semibold text-neutral-200">Sent</span>
-              <span class="text-neutral-400">{{ formatFullReadTime(msg.sentAt) }}</span>
-            </div>
+            <template v-if="getMessageReadAt(msg)">
+              <CheckCheck class="w-4 h-4 text-sky-400 shrink-0" />
+              <div class="flex flex-col">
+                <span class="font-semibold text-white">Read by you</span>
+                <span class="text-neutral-400">
+                  {{ formatFullReadTime(getMessageReadAt(msg)!) }}
+                </span>
+              </div>
+            </template>
+            <template v-else>
+              <Check class="w-4 h-4 text-neutral-500 shrink-0" />
+              <div class="flex flex-col">
+                <span class="font-semibold text-neutral-300">Unread</span>
+                <span class="text-neutral-500">Not read yet</span>
+              </div>
+            </template>
           </div>
 
           <button
