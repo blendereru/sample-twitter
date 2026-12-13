@@ -31,6 +31,34 @@ export const useChatStore = defineStore('chat', () => {
     conversations.value.reduce((sum, conv) => sum + (conv.unreadCount || 0), 0)
   );
 
+  function isTabHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  }
+
+  function hasUnreadMessages(conversationId: number): boolean {
+    const conv = conversations.value.find((c) => c.id === conversationId);
+    if (conv && conv.unreadCount > 0) {
+      return true;
+    }
+
+    const list = messagesByConversation.value[conversationId];
+    if (list) {
+      return list.some(
+        (m) => m.id > 0 && m.senderId !== authStore.currentUserId && !m.readAt
+      );
+    }
+
+    return false;
+  }
+
+  function handleVisibilityChange() {
+    if (isTabHidden()) return;
+    const activeId = activeConversationId.value;
+    if (activeId !== null && hasUnreadMessages(activeId)) {
+      void markAsRead(activeId);
+    }
+  }
+
   function bindRealtimeListeners() {
     if (listenersBound) return;
     listenersBound = true;
@@ -46,11 +74,17 @@ export const useChatStore = defineStore('chat', () => {
   async function connect() {
     if (!authStore.isAuthenticated) return;
     bindRealtimeListeners();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     await chatConnection.start();
     await loadConversations();
   }
 
   async function disconnect() {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
     await chatConnection.stop();
     conversations.value = [];
     messagesByConversation.value = {};
@@ -84,6 +118,9 @@ export const useChatStore = defineStore('chat', () => {
 
   async function openConversation(conversationId: number) {
     activeConversationId.value = conversationId;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     loadingMessages.value = true;
     try {
       if (!conversations.value.some((c) => c.id === conversationId)) {
@@ -92,7 +129,9 @@ export const useChatStore = defineStore('chat', () => {
       const newestFirst = await getMessages(conversationId, { limit: 30 });
       messagesByConversation.value[conversationId] = [...newestFirst].reverse();
       hasMoreByConversation.value[conversationId] = newestFirst.length >= 30;
-      await markAsRead(conversationId);
+      if (!isTabHidden() && hasUnreadMessages(conversationId)) {
+        await markAsRead(conversationId);
+      }
     } finally {
       loadingMessages.value = false;
     }
@@ -152,11 +191,40 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function markAsRead(conversationId: number) {
+    const listBefore = messagesByConversation.value[conversationId] ?? [];
+    const unreadIdsBefore = new Set(
+      listBefore
+        .filter((m) => m.id > 0 && m.senderId !== authStore.currentUserId && !m.readAt)
+        .map((m) => m.id)
+    );
+
     try {
       await markConversationAsRead(conversationId);
+      const readAtIso = new Date().toISOString();
+      const listAfter = messagesByConversation.value[conversationId];
+      if (listAfter) {
+        for (const msg of listAfter) {
+          if (unreadIdsBefore.has(msg.id) && !msg.readAt) {
+            msg.readAt = readAtIso;
+          }
+        }
+      }
+
       const conv = conversations.value.find((c) => c.id === conversationId);
       if (conv) {
-        conv.unreadCount = 0;
+        if (
+          conv.lastMessage &&
+          unreadIdsBefore.has(conv.lastMessage.id) &&
+          !conv.lastMessage.readAt
+        ) {
+          conv.lastMessage.readAt = readAtIso;
+        }
+        const remainingUnread = listAfter
+          ? listAfter.filter(
+              (m) => m.id > 0 && m.senderId !== authStore.currentUserId && !m.readAt
+            ).length
+          : 0;
+        conv.unreadCount = remainingUnread;
       }
     } catch {
       // Non-fatal if conversation cannot be marked read immediately.
@@ -217,7 +285,8 @@ export const useChatStore = defineStore('chat', () => {
 
   function handleIncomingMessage(message: MessageResponse) {
     const isFromOther = message.senderId !== authStore.currentUserId;
-    const isViewing = activeConversationId.value === message.conversationId;
+    const isActivelyViewing =
+      activeConversationId.value === message.conversationId && !isTabHidden();
 
     if (messagesByConversation.value[message.conversationId]) {
       replaceOrAppendMessage(message.conversationId, null, message);
@@ -227,9 +296,9 @@ export const useChatStore = defineStore('chat', () => {
       typingByConversation.value[message.conversationId] = false;
     }
 
-    updateConversationPreview(message, isFromOther && !isViewing);
+    updateConversationPreview(message, isFromOther && !isActivelyViewing);
 
-    if (isFromOther && isViewing) {
+    if (isFromOther && isActivelyViewing) {
       void markAsRead(message.conversationId);
     }
   }
@@ -296,7 +365,7 @@ export const useChatStore = defineStore('chat', () => {
       for (const msg of missed) {
         replaceOrAppendMessage(activeId, null, msg);
       }
-      if (missed.some((m) => m.senderId !== authStore.currentUserId)) {
+      if (!isTabHidden() && hasUnreadMessages(activeId)) {
         await markAsRead(activeId);
       }
     } catch {

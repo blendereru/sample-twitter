@@ -178,4 +178,29 @@ public class ConversationTests
         Assert.Equal(secondReadAt, msg2.ReadAt);
         Assert.Null(msgFromB.ReadAt);
     }
+
+    [Fact]
+    public void MarkAsRead_WhenNoUnreadMessagesFromOtherParticipant_ReturnsNull()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        conversation.SendMessage(2, "Own message only", FixedNow.AddMinutes(1));
+
+        // Act: no incoming messages from user 1
+        var noIncomingResult = conversation.MarkAsRead(2, FixedNow.AddMinutes(2));
+
+        // Arrange: user 1 sends a message and user 2 reads it once
+        var fromA = conversation.SendMessage(1, "From A", FixedNow.AddMinutes(3));
+        var firstReadAt = FixedNow.AddMinutes(4);
+        var firstReadResult = conversation.MarkAsRead(2, firstReadAt);
+
+        // Act: user 2 marks read again with nothing new unread
+        var secondReadResult = conversation.MarkAsRead(2, FixedNow.AddMinutes(5));
+
+        // Assert
+        Assert.Null(noIncomingResult);
+        Assert.Equal(firstReadAt, firstReadResult);
+        Assert.Equal(firstReadAt, fromA.ReadAt);
+        Assert.Null(secondReadResult);
+    }
 }

@@ -290,6 +290,11 @@ public class MessagingService : IMessagingService
         }
 
         var readAt = conversation.MarkAsRead(currentUserId);
+        if (readAt is null)
+        {
+            return;
+        }
+
         await _applicationContext.SaveChangesAsync(ct);
 
         var recipientId = conversation.GetOtherParticipantId(currentUserId);
@@ -297,7 +302,7 @@ public class MessagingService : IMessagingService
         try
         {
             await _chatNotifier.ConversationRead(
-                new ConversationReadNotification(conversationId, currentUserId, recipientId, readAt),
+                new ConversationReadNotification(conversationId, currentUserId, recipientId, readAt.Value),
                 ct);
         }
         catch (Exception ex)

@@ -91,21 +91,23 @@ public class Conversation
         return message;
     }
 
-    public DateTimeOffset MarkAsRead(long readerId, DateTimeOffset? now = null)
+    public DateTimeOffset? MarkAsRead(long readerId, DateTimeOffset? now = null)
     {
         EnsureParticipant(readerId);
 
         var readAt = now ?? DateTimeOffset.UtcNow;
+        var markedAny = false;
 
         foreach (var message in _messages)
         {
             if (message.SenderId != readerId && message.ReadAt is null && message.SentAt <= readAt)
             {
                 message.MarkRead(readAt);
+                markedAny = true;
             }
         }
 
-        return readAt;
+        return markedAny ? readAt : null;
     }
 
     private void EnsureParticipant(long userId)

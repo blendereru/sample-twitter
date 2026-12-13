@@ -147,6 +147,40 @@ public class MessageDeliveryTests : IntegrationTestBase
         Assert.True(receipt.ReadAt <= DateTimeOffset.UtcNow.AddSeconds(5));
     }
 
+    [Fact]
+    public async Task MarkAsRead_WhenNoUnreadMessages_Returns204AndDoesNotEmitConversationRead()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var (bob, bobCookie) = await SeedAndSignIn("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var (carol, carolCookie) = await SeedAndSignIn("carol@example.com", "Sup3rSecret1!", username: "carol");
+
+        var aliceBobConv = await SeedConversation(alice.Id, bob.Id);
+        var aliceCarolConv = await SeedConversation(alice.Id, carol.Id);
+        await SeedMessage(aliceCarolConv.Id, alice.Id, "Sentinel message for Carol");
+
+        await using var aliceHub = await ChatHubClient.ConnectAsync(Factory, aliceCookie);
+
+        // Act 1: Bob marks conversation read when there are no unread messages from Alice
+        var emptyReadResp = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{aliceBobConv.Id}/read")
+        {
+            Headers = { { "Cookie", bobCookie } }
+        });
+        Assert.Equal(HttpStatusCode.NoContent, emptyReadResp.StatusCode);
+
+        // Act 2: Sentinel — Carol marks her unread message read; Alice's very first receipt must be from Carol
+        var sentinelReadResp = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{aliceCarolConv.Id}/read")
+        {
+            Headers = { { "Cookie", carolCookie } }
+        });
+        Assert.Equal(HttpStatusCode.NoContent, sentinelReadResp.StatusCode);
+
+        // Assert
+        var firstReceipt = await aliceHub.WaitForReadReceiptAsync();
+        Assert.Equal(aliceCarolConv.Id, firstReceipt.ConversationId);
+        Assert.Equal(carol.Id, firstReceipt.ReaderId);
+    }
+
     private Task<HttpResponseMessage> SendMessage(string cookie, long conversationId, string text)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
