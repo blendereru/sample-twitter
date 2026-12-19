@@ -108,4 +108,51 @@ public class MessageTests
         Assert.Equal("v3", message.Text);
         Assert.Equal(secondEdit, message.EditedAt);
     }
+
+    [Fact]
+    public void Delete_BySender_SetsIsDeletedAndDeletedAt()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        var message = conversation.SendMessage(1, "Mine", FixedNow.AddMinutes(1));
+        var deletedAt = FixedNow.AddMinutes(5);
+
+        // Act
+        message.Delete(1, deletedAt);
+
+        // Assert
+        Assert.True(message.IsDeleted);
+        Assert.Equal(deletedAt, message.DeletedAt);
+        Assert.Equal("Mine", message.Text);
+    }
+
+    [Fact]
+    public void Delete_WhenAlreadyDeleted_IsNoOpAndPreservesOriginalDeletedAt()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        var message = conversation.SendMessage(1, "Mine", FixedNow.AddMinutes(1));
+        var firstDeleteAt = FixedNow.AddMinutes(5);
+        message.Delete(1, firstDeleteAt);
+
+        // Act
+        message.Delete(1, FixedNow.AddMinutes(10));
+
+        // Assert
+        Assert.True(message.IsDeleted);
+        Assert.Equal(firstDeleteAt, message.DeletedAt);
+    }
+
+    [Fact]
+    public void Delete_ByNonSender_ThrowsForbiddenException()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        var message = conversation.SendMessage(1, "Mine", FixedNow.AddMinutes(1));
+
+        // Act & Assert
+        Assert.Throws<ForbiddenException>(() => message.Delete(2, FixedNow.AddMinutes(2)));
+        Assert.False(message.IsDeleted);
+        Assert.Null(message.DeletedAt);
+    }
 }

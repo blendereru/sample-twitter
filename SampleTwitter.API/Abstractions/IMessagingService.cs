@@ -50,4 +50,10 @@ public interface IMessagingService
         long currentUserId,
         EditMessageRequest request,
         CancellationToken ct = default);
+
+    Task Delete(
+        long conversationId,
+        long messageId,
+        long currentUserId,
+        CancellationToken ct = default);
 }

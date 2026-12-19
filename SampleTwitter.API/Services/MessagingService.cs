@@ -474,6 +474,93 @@ public class MessagingService : IMessagingService
             message.EditedAt);
     }
 
+    public async Task Delete(long conversationId, long messageId, long currentUserId, CancellationToken ct = default)
+    {
+        var conversation = await _applicationContext.Conversations
+            .SingleOrDefaultAsync(c => c.Id == conversationId, ct);
+
+        if (conversation is null)
+        {
+            _logger.LogWarning("Delete message failed — conversation {ConversationId} not found", conversationId);
+            throw new ConversationNotFoundException($"Conversation with id {conversationId} was not found.");
+        }
+
+        if (!conversation.IsParticipant(currentUserId))
+        {
+            _logger.LogWarning(
+                "Delete message forbidden — user {UserId} is not a participant in conversation {ConversationId}",
+                currentUserId,
+                conversationId);
+            throw new ForbiddenException($"User {currentUserId} is not a participant in conversation {conversationId}.");
+        }
+
+        var message = await _applicationContext.Messages
+            .SingleOrDefaultAsync(m => m.Id == messageId && m.ConversationId == conversationId, ct);
+
+        if (message is null)
+        {
+            _logger.LogWarning(
+                "Delete message failed — message {MessageId} not found in conversation {ConversationId}",
+                messageId,
+                conversationId);
+            throw new MessageNotFoundException(
+                $"Message with id {messageId} was not found in conversation {conversationId}.");
+        }
+
+        message.Delete(currentUserId);
+
+        var newLastMessage = await _applicationContext.Messages
+            .AsNoTracking()
+            .Where(m => m.ConversationId == conversationId && m.Id != messageId)
+            .OrderByDescending(m => m.SentAt)
+            .ThenByDescending(m => m.Id)
+            .Select(m => new MessageResult(
+                m.Id,
+                m.ConversationId,
+                m.SenderId,
+                m.Sender.Username,
+                m.Text,
+                m.SentAt,
+                m.ReadAt,
+                m.EditedAt))
+            .FirstOrDefaultAsync(ct);
+
+        var wasUnread = message.ReadAt is null;
+
+        conversation.SetLastMessageAt(newLastMessage?.SentAt);
+
+        await _applicationContext.SaveChangesAsync(ct);
+
+        _logger.LogInformation(
+            "Message {MessageId} deleted in conversation {ConversationId} by user {UserId}",
+            messageId,
+            conversationId,
+            currentUserId);
+
+        var recipientId = conversation.GetOtherParticipantId(currentUserId);
+
+        try
+        {
+            await _chatNotifier.MessageDeleted(
+                new MessageDeletedNotification(
+                    conversationId,
+                    messageId,
+                    currentUserId,
+                    recipientId,
+                    wasUnread,
+                    newLastMessage),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Failed to push real-time delete notification for message {MessageId} in conversation {ConversationId}",
+                messageId,
+                conversationId);
+        }
+    }
+
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)
     {
         return ex.InnerException is PostgresException pgEx

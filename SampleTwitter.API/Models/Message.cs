@@ -15,6 +15,8 @@ public class Message
     public DateTimeOffset SentAt { get; private set; }
     public DateTimeOffset? ReadAt { get; private set; }
     public DateTimeOffset? EditedAt { get; private set; }
+    public bool IsDeleted { get; private set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
 
     /// <summary>
     /// Used by EF Core for materialization. Application code must use <see cref="Conversation.SendMessage"/>.
@@ -77,6 +79,27 @@ public class Message
         Text = normalizedText;
         EditedAt = now ?? DateTimeOffset.UtcNow;
         return true;
+    }
+
+    /// <summary>
+    /// Soft-deletes the message. Only the sender may delete the message.
+    /// Deleting an already deleted message is a no-op.
+    /// </summary>
+    public void Delete(long actorUserId, DateTimeOffset? now = null)
+    {
+        if (SenderId != actorUserId)
+        {
+            throw new ForbiddenException(
+                $"User {actorUserId} attempted to delete message {Id} owned by user {SenderId}.");
+        }
+
+        if (IsDeleted)
+        {
+            return;
+        }
+
+        IsDeleted = true;
+        DeletedAt = now ?? DateTimeOffset.UtcNow;
     }
 
     internal void MarkRead(DateTimeOffset readAt)

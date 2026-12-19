@@ -240,6 +240,70 @@ public class MessageDeliveryTests : IntegrationTestBase
         Assert.Equal("Sentinel after", firstEvent.Text);
     }
 
+    [Fact]
+    public async Task DeleteMessage_RecipientAndSenderSecondTabReceiveMessageDeletedWithNewLastMessage()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var (bob, bobCookie) = await SeedAndSignIn("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var conversation = await SeedConversation(alice.Id, bob.Id);
+        var first = await SeedMessage(conversation.Id, alice.Id, "Keep this one", DateTimeOffset.UtcNow.AddMinutes(-5));
+        var second = await SeedMessage(conversation.Id, alice.Id, "Delete this one", DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        await using var bobHub = await ChatHubClient.ConnectAsync(Factory, bobCookie);
+        await using var aliceTab2 = await ChatHubClient.ConnectAsync(Factory, aliceCookie);
+
+        // Act
+        var response = await DeleteMessage(aliceCookie, conversation.Id, second.Id);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        // Assert
+        var bobEvent = await bobHub.WaitForDeletedMessageAsync();
+        var aliceEvent = await aliceTab2.WaitForDeletedMessageAsync();
+
+        foreach (var evt in new[] { bobEvent, aliceEvent })
+        {
+            Assert.Equal(conversation.Id, evt.ConversationId);
+            Assert.Equal(second.Id, evt.MessageId);
+            Assert.Equal(alice.Id, evt.SenderId);
+            Assert.True(evt.WasUnread);
+            Assert.NotNull(evt.NewLastMessage);
+            Assert.Equal(first.Id, evt.NewLastMessage.Id);
+            Assert.Equal("Keep this one", evt.NewLastMessage.Text);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteMessage_OnlyMessage_ReceivesMessageDeletedWithNullNewLastMessage()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var (bob, bobCookie) = await SeedAndSignIn("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var conversation = await SeedConversation(alice.Id, bob.Id);
+        var onlyMsg = await SeedMessage(conversation.Id, alice.Id, "Soon gone");
+
+        // Mark read first so WasUnread is false
+        var readResp = await Client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversation.Id}/read")
+        {
+            Headers = { { "Cookie", bobCookie } }
+        });
+        Assert.Equal(HttpStatusCode.NoContent, readResp.StatusCode);
+
+        await using var bobHub = await ChatHubClient.ConnectAsync(Factory, bobCookie);
+
+        // Act
+        var response = await DeleteMessage(aliceCookie, conversation.Id, onlyMsg.Id);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        // Assert
+        var evt = await bobHub.WaitForDeletedMessageAsync();
+        Assert.Equal(conversation.Id, evt.ConversationId);
+        Assert.Equal(onlyMsg.Id, evt.MessageId);
+        Assert.Equal(alice.Id, evt.SenderId);
+        Assert.False(evt.WasUnread);
+        Assert.Null(evt.NewLastMessage);
+    }
+
     private Task<HttpResponseMessage> SendMessage(string cookie, long conversationId, string text)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
@@ -255,6 +319,15 @@ public class MessageDeliveryTests : IntegrationTestBase
         var request = new HttpRequestMessage(HttpMethod.Put, $"/api/conversations/{conversationId}/messages/{messageId}")
         {
             Content = JsonContent.Create(new EditMessageRequest { Text = text }),
+            Headers = { { "Cookie", cookie } }
+        };
+        return Client.SendAsync(request);
+    }
+
+    private Task<HttpResponseMessage> DeleteMessage(string cookie, long conversationId, long messageId)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/conversations/{conversationId}/messages/{messageId}")
+        {
             Headers = { { "Cookie", cookie } }
         };
         return Client.SendAsync(request);

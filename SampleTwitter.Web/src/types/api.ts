@@ -294,6 +294,14 @@ export interface ConversationReadDto {
   readAt: string;
 }
 
+export interface MessageDeletedDto {
+  conversationId: number;
+  messageId: number;
+  senderId: number;
+  wasUnread: boolean;
+  newLastMessage?: MessageResponse | null;
+}
+
 export interface TypingDto {
   conversationId: number;
   userId: number;

@@ -108,12 +108,60 @@ public class NotifierFailureTests : IntegrationTestBase
         Assert.NotNull(saved.EditedAt);
     }
 
+    [Fact]
+    public async Task DeleteMessage_WhenNotifierThrows_StillReturns204AndDeletesMessage()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var bob = await SeedUser("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var conversation = await SeedConversation(alice.Id, bob.Id);
+        var seeded = await SeedMessage(conversation.Id, alice.Id, "Delete despite push failure");
+
+        using var failingFactory = Factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IChatNotifier>();
+                services.AddScoped<IChatNotifier, ThrowingChatNotifier>();
+            });
+        });
+
+        using var failingClient = failingFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false,
+            AllowAutoRedirect = false
+        });
+
+        var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/conversations/{conversation.Id}/messages/{seeded.Id}")
+        {
+            Headers = { { "Cookie", aliceCookie } }
+        };
+
+        // Act
+        var response = await failingClient.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
+        Assert.Empty(db.Messages);
+        var rawDeleted = Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(db.Messages)
+            .Single(m => m.Id == seeded.Id);
+        Assert.True(rawDeleted.IsDeleted);
+        Assert.NotNull(rawDeleted.DeletedAt);
+    }
+
     private sealed class ThrowingChatNotifier : IChatNotifier
     {
         public Task MessageSent(MessageNotification notification, CancellationToken ct = default)
             => throw new InvalidOperationException("Simulated SignalR push failure.");
 
         public Task MessageEdited(MessageEditedNotification notification, CancellationToken ct = default)
+            => throw new InvalidOperationException("Simulated SignalR push failure.");
+
+        public Task MessageDeleted(MessageDeletedNotification notification, CancellationToken ct = default)
             => throw new InvalidOperationException("Simulated SignalR push failure.");
 
         public Task ConversationRead(ConversationReadNotification notification, CancellationToken ct = default)

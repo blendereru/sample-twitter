@@ -54,6 +54,10 @@ export async function editMessage(
   return data;
 }
 
+export async function deleteMessage(conversationId: number, messageId: number): Promise<void> {
+  await apiClient.delete(`/conversations/${conversationId}/messages/${messageId}`);
+}
+
 export async function markConversationAsRead(conversationId: number): Promise<void> {
   await apiClient.post(`/conversations/${conversationId}/read`);
 }

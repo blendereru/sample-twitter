@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import {
+  deleteMessage as apiDeleteMessage,
   editMessage as apiEditMessage,
   getConversations,
   getMessage as apiGetMessage,
@@ -11,7 +12,13 @@ import {
 } from '@/api/conversations';
 import { chatConnection } from '@/realtime/chatConnection';
 import { useAuthStore } from '@/stores/auth';
-import type { ConversationReadDto, ConversationResponse, MessageResponse, TypingDto } from '@/types/api';
+import type {
+  ConversationReadDto,
+  ConversationResponse,
+  MessageDeletedDto,
+  MessageResponse,
+  TypingDto,
+} from '@/types/api';
 
 export const useChatStore = defineStore('chat', () => {
   const authStore = useAuthStore();
@@ -67,6 +74,7 @@ export const useChatStore = defineStore('chat', () => {
 
     chatConnection.onMessageReceived(handleIncomingMessage);
     chatConnection.onMessageEdited(handleMessageEdited);
+    chatConnection.onMessageDeleted(handleMessageDeleted);
     chatConnection.onConversationRead(handleConversationRead);
     chatConnection.onTypingStarted(handleTypingStarted);
     chatConnection.onReconnected(() => {
@@ -408,6 +416,65 @@ export const useChatStore = defineStore('chat', () => {
     return updated;
   }
 
+  function sortConversations() {
+    conversations.value.sort((a, b) => {
+      const timeA = new Date(a.lastMessageAt ?? a.createdAt).getTime();
+      const timeB = new Date(b.lastMessageAt ?? b.createdAt).getTime();
+      if (timeB !== timeA) return timeB - timeA;
+      return b.id - a.id;
+    });
+  }
+
+  function handleMessageDeleted(deleted: MessageDeletedDto) {
+    const list = messagesByConversation.value[deleted.conversationId];
+    if (list) {
+      messagesByConversation.value[deleted.conversationId] = list.filter(
+        (m) => m.id !== deleted.messageId
+      );
+    }
+
+    const conv = conversations.value.find((c) => c.id === deleted.conversationId);
+    if (!conv) return;
+
+    if (!conv.lastMessage || conv.lastMessage.id === deleted.messageId) {
+      conv.lastMessage = deleted.newLastMessage ?? null;
+      conv.lastMessageAt = deleted.newLastMessage?.sentAt ?? null;
+      sortConversations();
+    }
+
+    if (deleted.senderId !== authStore.currentUserId && deleted.wasUnread) {
+      conv.unreadCount = Math.max(0, (conv.unreadCount || 0) - 1);
+    }
+  }
+
+  async function deleteMessage(conversationId: number, messageId: number): Promise<void> {
+    await apiDeleteMessage(conversationId, messageId);
+
+    const list = messagesByConversation.value[conversationId];
+    if (list) {
+      messagesByConversation.value[conversationId] = list.filter((m) => m.id !== messageId);
+    }
+
+    const conv = conversations.value.find((c) => c.id === conversationId);
+    if (conv && conv.lastMessage?.id === messageId) {
+      const remaining = (messagesByConversation.value[conversationId] ?? []).filter(
+        (m) => m.id > 0
+      );
+      if (remaining.length > 0) {
+        const latest = remaining[remaining.length - 1];
+        conv.lastMessage = latest;
+        conv.lastMessageAt = latest.sentAt;
+        sortConversations();
+      } else if (hasMoreByConversation.value[conversationId]) {
+        void loadConversations();
+      } else {
+        conv.lastMessage = null;
+        conv.lastMessageAt = null;
+        sortConversations();
+      }
+    }
+  }
+
   async function refreshMessage(
     conversationId: number,
     messageId: number
@@ -442,6 +509,7 @@ export const useChatStore = defineStore('chat', () => {
     refreshMessage,
     sendMessage,
     editMessage,
+    deleteMessage,
     markAsRead,
     notifyTyping,
   };

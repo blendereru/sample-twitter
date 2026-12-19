@@ -46,6 +46,32 @@ public class SignalRChatNotifier : IChatNotifier
             .MessageEdited(dto);
     }
 
+    public Task MessageDeleted(MessageDeletedNotification notification, CancellationToken ct = default)
+    {
+        var newLastMessage = notification.NewLastMessage is null
+            ? null
+            : new MessageResponse(
+                notification.NewLastMessage.Id,
+                notification.NewLastMessage.ConversationId,
+                notification.NewLastMessage.SenderId,
+                notification.NewLastMessage.SenderUsername,
+                notification.NewLastMessage.Text,
+                notification.NewLastMessage.SentAt,
+                notification.NewLastMessage.ReadAt,
+                notification.NewLastMessage.EditedAt);
+
+        var dto = new MessageDeletedDto(
+            notification.ConversationId,
+            notification.MessageId,
+            notification.SenderId,
+            notification.WasUnread,
+            newLastMessage);
+
+        return _hubContext.Clients
+            .Users(notification.RecipientId.ToString(), notification.SenderId.ToString())
+            .MessageDeleted(dto);
+    }
+
     public Task ConversationRead(ConversationReadNotification notification, CancellationToken ct = default)
     {
         var dto = new ConversationReadDto(

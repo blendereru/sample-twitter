@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Loader2, Send, Check, CheckCheck, Copy, Clock, Pencil, X } from 'lucide-vue-next';
+import { ArrowLeft, Loader2, Send, Check, CheckCheck, Copy, Clock, Pencil, Trash2, X } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { parseApiError } from '@/api/client';
@@ -31,6 +31,9 @@ const activeMenuMessageId = ref<number | null>(null);
 const loadingMessageDetailsId = ref<number | null>(null);
 const copiedMessageId = ref<number | null>(null);
 const editingMessage = ref<MessageResponse | null>(null);
+const deletingMessage = ref<MessageResponse | null>(null);
+const isDeleting = ref(false);
+const deleteError = ref<string | null>(null);
 
 const remainingChars = computed(() => 1000 - messageText.value.length);
 const canSend = computed(() =>
@@ -129,6 +132,45 @@ function cancelEditing() {
   sendError.value = null;
 }
 
+function requestDelete(msg: MessageResponse) {
+  deletingMessage.value = msg;
+  deleteError.value = null;
+  closeMessageMenu();
+}
+
+function cancelDelete() {
+  if (isDeleting.value) return;
+  deletingMessage.value = null;
+  deleteError.value = null;
+}
+
+async function confirmDelete() {
+  const target = deletingMessage.value;
+  if (!target || isDeleting.value) return;
+
+  isDeleting.value = true;
+  deleteError.value = null;
+  try {
+    await chatStore.deleteMessage(conversationId.value, target.id);
+    if (editingMessage.value?.id === target.id) {
+      cancelEditing();
+    }
+    deletingMessage.value = null;
+  } catch (err: unknown) {
+    const parsed = parseApiError(err);
+    if (parsed.status === 404) {
+      if (editingMessage.value?.id === target.id) {
+        cancelEditing();
+      }
+      deletingMessage.value = null;
+    } else {
+      deleteError.value = parsed.detail || parsed.message || 'Failed to delete message.';
+    }
+  } finally {
+    isDeleting.value = false;
+  }
+}
+
 async function copyMessageText(msg: MessageResponse) {
   try {
     await navigator.clipboard.writeText(msg.text);
@@ -147,7 +189,9 @@ async function copyMessageText(msg: MessageResponse) {
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
-    if (activeMenuMessageId.value !== null) {
+    if (deletingMessage.value !== null) {
+      cancelDelete();
+    } else if (activeMenuMessageId.value !== null) {
       closeMessageMenu();
     } else if (editingMessage.value !== null) {
       cancelEditing();
@@ -245,6 +289,19 @@ watch(
     if (newLen > oldLen && !loadingOlder.value) {
       void scrollToBottom();
     }
+    if (editingMessage.value && !messages.value.some((m) => m.id === editingMessage.value?.id)) {
+      cancelEditing();
+    }
+    if (deletingMessage.value && !messages.value.some((m) => m.id === deletingMessage.value?.id)) {
+      deletingMessage.value = null;
+      deleteError.value = null;
+    }
+    if (
+      activeMenuMessageId.value !== null &&
+      !messages.value.some((m) => m.id === activeMenuMessageId.value)
+    ) {
+      activeMenuMessageId.value = null;
+    }
   }
 );
 
@@ -255,6 +312,8 @@ watch(
       chatStore.closeConversation(oldId);
     }
     cancelEditing();
+    deletingMessage.value = null;
+    deleteError.value = null;
     void loadThread(newId);
   }
 );
@@ -459,6 +518,16 @@ onUnmounted(() => {
             <Copy class="w-3.5 h-3.5 text-neutral-400" />
             <span>{{ copiedMessageId === msg.id ? 'Copied!' : 'Copy text' }}</span>
           </button>
+
+          <button
+            v-if="msg.senderId === authStore.currentUserId && !msg.pending"
+            type="button"
+            @click="requestDelete(msg)"
+            class="w-full px-3.5 py-2 text-left text-xs text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors font-medium cursor-pointer border-t border-neutral-800/80"
+          >
+            <Trash2 class="w-3.5 h-3.5 text-red-400" />
+            <span>Delete message</span>
+          </button>
         </div>
 
         <div class="flex items-center gap-1 mt-0.5 px-1 text-[11px] text-neutral-500">
@@ -529,5 +598,49 @@ onUnmounted(() => {
         {{ remainingChars }}
       </div>
     </div>
+
+    <!-- Delete Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="deletingMessage"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs transition-opacity"
+        @click="cancelDelete"
+      >
+        <div
+          class="bg-black border border-neutral-800 rounded-2xl max-w-xs w-full p-6 flex flex-col gap-3 shadow-2xl"
+          @click.stop
+        >
+          <h3 class="text-xl font-extrabold text-white leading-tight">Delete message?</h3>
+          <p class="text-sm text-neutral-500 leading-relaxed">
+            This can’t be undone and the message will be permanently removed for both participants.
+          </p>
+
+          <div v-if="deleteError" class="text-xs text-red-400 bg-red-950/40 border border-red-800/80 rounded-lg p-2.5 mt-1">
+            {{ deleteError }}
+          </div>
+
+          <div class="flex flex-col gap-2.5 mt-2">
+            <button
+              type="button"
+              @click="confirmDelete"
+              :disabled="isDeleting"
+              class="w-full py-2.5 rounded-full font-bold text-sm bg-red-600 hover:bg-red-500 text-white transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              <Loader2 v-if="isDeleting" class="w-4 h-4 animate-spin" />
+              <span>{{ isDeleting ? 'Deleting...' : 'Delete' }}</span>
+            </button>
+
+            <button
+              type="button"
+              @click="cancelDelete"
+              :disabled="isDeleting"
+              class="w-full py-2.5 rounded-full font-bold text-sm bg-transparent border border-neutral-700 hover:bg-neutral-900 text-white transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>

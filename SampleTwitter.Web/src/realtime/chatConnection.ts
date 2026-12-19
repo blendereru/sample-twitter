@@ -4,9 +4,10 @@ import {
   HubConnectionState,
   LogLevel,
 } from '@microsoft/signalr';
-import type { ConversationReadDto, MessageResponse, TypingDto } from '@/types/api';
+import type { ConversationReadDto, MessageDeletedDto, MessageResponse, TypingDto } from '@/types/api';
 
 type MessageHandler = (message: MessageResponse) => void;
+type MessageDeletedHandler = (deleted: MessageDeletedDto) => void;
 type ReadHandler = (receipt: ConversationReadDto) => void;
 type TypingHandler = (typing: TypingDto) => void;
 type ReconnectedHandler = () => void;
@@ -17,6 +18,7 @@ class ChatConnectionManager {
 
   private messageHandlers = new Set<MessageHandler>();
   private messageEditedHandlers = new Set<MessageHandler>();
+  private messageDeletedHandlers = new Set<MessageDeletedHandler>();
   private readHandlers = new Set<ReadHandler>();
   private typingHandlers = new Set<TypingHandler>();
   private reconnectedHandlers = new Set<ReconnectedHandler>();
@@ -41,6 +43,12 @@ class ChatConnectionManager {
     conn.on('MessageEdited', (message: MessageResponse) => {
       for (const handler of this.messageEditedHandlers) {
         handler(message);
+      }
+    });
+
+    conn.on('MessageDeleted', (deleted: MessageDeletedDto) => {
+      for (const handler of this.messageDeletedHandlers) {
+        handler(deleted);
       }
     });
 
@@ -122,6 +130,11 @@ class ChatConnectionManager {
   onMessageEdited(handler: MessageHandler): () => void {
     this.messageEditedHandlers.add(handler);
     return () => this.messageEditedHandlers.delete(handler);
+  }
+
+  onMessageDeleted(handler: MessageDeletedHandler): () => void {
+    this.messageDeletedHandlers.add(handler);
+    return () => this.messageDeletedHandlers.delete(handler);
   }
 
   onConversationRead(handler: ReadHandler): () => void {

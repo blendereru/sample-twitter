@@ -169,6 +169,8 @@ public class ApplicationContext : DbContext
 
             builder.HasIndex(m => new { m.ConversationId, m.SentAt, m.Id })
                 .IsDescending(false, true, true);
+
+            builder.HasQueryFilter(m => !m.IsDeleted);
         });
     }
 }

@@ -223,6 +223,33 @@ public class ConversationsController : ControllerBase
     }
 
     /// <summary>
+    /// Soft-deletes a message from a conversation so it is hidden for both participants and pushes a real-time update.
+    /// Only the sender of the message may delete it.
+    /// </summary>
+    /// <param name="id">The ID of the conversation containing the message.</param>
+    /// <param name="messageId">The ID of the message to delete.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="204">The message was deleted successfully.</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation or is not the sender of the message.</response>
+    /// <response code="404">No conversation or message exists with the given IDs.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
+    [HttpDelete("{id:long}/messages/{messageId:long}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> DeleteMessage(long id, long messageId, CancellationToken ct)
+    {
+        var currentUserId = GetCurrentUserId();
+
+        await _messagingService.Delete(id, messageId, currentUserId, ct);
+
+        return NoContent();
+    }
+
+    /// <summary>
     /// Marks all unread messages in a conversation as read for the authenticated user and notifies the other participant.
     /// </summary>
     /// <param name="id">The ID of the conversation to mark as read.</param>

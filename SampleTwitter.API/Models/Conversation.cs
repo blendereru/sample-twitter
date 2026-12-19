@@ -90,7 +90,7 @@ public class Conversation
 
         foreach (var message in _messages)
         {
-            if (message.SenderId != readerId && message.ReadAt is null && message.SentAt <= readAt)
+            if (!message.IsDeleted && message.SenderId != readerId && message.ReadAt is null && message.SentAt <= readAt)
             {
                 message.MarkRead(readAt);
                 markedAny = true;
@@ -98,6 +98,11 @@ public class Conversation
         }
 
         return markedAny ? readAt : null;
+    }
+
+    public void SetLastMessageAt(DateTimeOffset? lastMessageAt)
+    {
+        LastMessageAt = lastMessageAt;
     }
 
     private void EnsureParticipant(long userId)

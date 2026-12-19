@@ -203,4 +203,37 @@ public class ConversationTests
         Assert.Equal(firstReadAt, fromA.ReadAt);
         Assert.Null(secondReadResult);
     }
+
+    [Fact]
+    public void SetLastMessageAt_UpdatesAndClearsLastMessageAt()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        var earlier = FixedNow.AddMinutes(1);
+        conversation.SendMessage(1, "First", earlier);
+        conversation.SendMessage(1, "Second", FixedNow.AddMinutes(5));
+
+        // Act & Assert
+        conversation.SetLastMessageAt(earlier);
+        Assert.Equal(earlier, conversation.LastMessageAt);
+
+        conversation.SetLastMessageAt(null);
+        Assert.Null(conversation.LastMessageAt);
+    }
+
+    [Fact]
+    public void MarkAsRead_IgnoresSoftDeletedMessages()
+    {
+        // Arrange
+        var conversation = Conversation.Start(1, 2, FixedNow);
+        var deletedMsg = conversation.SendMessage(1, "Deleted before read", FixedNow.AddMinutes(1));
+        deletedMsg.Delete(1, FixedNow.AddMinutes(2));
+
+        // Act
+        var readAt = conversation.MarkAsRead(2, FixedNow.AddMinutes(3));
+
+        // Assert
+        Assert.Null(readAt);
+        Assert.Null(deletedMsg.ReadAt);
+    }
 }
