@@ -86,16 +86,7 @@ public class ConversationsController : ControllerBase
                 c.OtherParticipant.ImageUrl),
             c.CreatedAt,
             c.LastMessageAt,
-            c.LastMessage is null
-                ? null
-                : new MessageResponse(
-                    c.LastMessage.Id,
-                    c.LastMessage.ConversationId,
-                    c.LastMessage.SenderId,
-                    c.LastMessage.SenderUsername,
-                    c.LastMessage.Text,
-                    c.LastMessage.SentAt,
-                    c.LastMessage.ReadAt),
+            c.LastMessage is null ? null : ToMessageResponse(c.LastMessage),
             c.UnreadCount)).ToList();
 
         return Ok(response);
@@ -131,14 +122,7 @@ public class ConversationsController : ControllerBase
 
         var messages = await _messagingService.GetMessages(id, currentUserId, before, after, limit, ct);
 
-        var response = messages.Select(m => new MessageResponse(
-            m.Id,
-            m.ConversationId,
-            m.SenderId,
-            m.SenderUsername,
-            m.Text,
-            m.SentAt,
-            m.ReadAt)).ToList();
+        var response = messages.Select(ToMessageResponse).ToList();
 
         return Ok(response);
     }
@@ -166,16 +150,7 @@ public class ConversationsController : ControllerBase
 
         var message = await _messagingService.GetMessage(id, messageId, currentUserId, ct);
 
-        var response = new MessageResponse(
-            message.Id,
-            message.ConversationId,
-            message.SenderId,
-            message.SenderUsername,
-            message.Text,
-            message.SentAt,
-            message.ReadAt);
-
-        return Ok(response);
+        return Ok(ToMessageResponse(message));
     }
 
     /// <summary>
@@ -204,19 +179,47 @@ public class ConversationsController : ControllerBase
 
         var result = await _messagingService.SendMessage(id, currentUserId, request, ct);
 
-        var response = new MessageResponse(
-            result.Id,
-            result.ConversationId,
-            result.SenderId,
-            result.SenderUsername,
-            result.Text,
-            result.SentAt,
-            result.ReadAt);
+        var response = ToMessageResponse(result);
 
         return CreatedAtAction(
             nameof(GetMessage),
             new { id = result.ConversationId, messageId = result.Id },
             response);
+    }
+
+    /// <summary>
+    /// Edits the text of an existing message in a conversation and pushes a real-time update to participants.
+    /// Only the sender of the message may edit it.
+    /// </summary>
+    /// <param name="id">The ID of the conversation containing the message.</param>
+    /// <param name="messageId">The ID of the message to edit.</param>
+    /// <param name="request">The new message content (non-empty, up to 1000 characters).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The message was updated successfully; returns the updated message representation.</response>
+    /// <response code="400">The request body failed validation (e.g. blank message text or exceeds 1000 characters).</response>
+    /// <response code="401">The request is not authenticated (no valid auth cookie).</response>
+    /// <response code="403">The authenticated user is not a participant in this conversation or is not the sender of the message.</response>
+    /// <response code="404">No conversation or message exists with the given IDs.</response>
+    /// <response code="500">An unexpected error occurred while processing the request.</response>
+    [HttpPut("{id:long}/messages/{messageId:long}")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> EditMessage(
+        long id,
+        long messageId,
+        EditMessageRequest request,
+        CancellationToken ct)
+    {
+        var currentUserId = GetCurrentUserId();
+
+        var result = await _messagingService.EditMessage(id, messageId, currentUserId, request, ct);
+
+        return Ok(ToMessageResponse(result));
     }
 
     /// <summary>
@@ -243,6 +246,17 @@ public class ConversationsController : ControllerBase
 
         return NoContent();
     }
+
+    private static MessageResponse ToMessageResponse(Results.MessageResult m) =>
+        new(
+            m.Id,
+            m.ConversationId,
+            m.SenderId,
+            m.SenderUsername,
+            m.Text,
+            m.SentAt,
+            m.ReadAt,
+            m.EditedAt);
 
     private long GetCurrentUserId()
     {

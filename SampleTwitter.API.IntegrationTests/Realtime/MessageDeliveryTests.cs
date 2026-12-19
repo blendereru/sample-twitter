@@ -181,11 +181,80 @@ public class MessageDeliveryTests : IntegrationTestBase
         Assert.Equal(carol.Id, firstReceipt.ReaderId);
     }
 
+    [Fact]
+    public async Task EditMessage_RecipientAndSenderSecondTabReceiveMessageEdited()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var (bob, bobCookie) = await SeedAndSignIn("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var conversation = await SeedConversation(alice.Id, bob.Id);
+        var seeded = await SeedMessage(conversation.Id, alice.Id, "Typo here");
+
+        await using var bobHub = await ChatHubClient.ConnectAsync(Factory, bobCookie);
+        await using var aliceTab2 = await ChatHubClient.ConnectAsync(Factory, aliceCookie);
+
+        // Act
+        var response = await EditMessage(aliceCookie, conversation.Id, seeded.Id, "Fixed text");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<MessageResponse>();
+        Assert.NotNull(updated);
+
+        // Assert
+        var bobEvent = await bobHub.WaitForEditedMessageAsync();
+        var aliceEvent = await aliceTab2.WaitForEditedMessageAsync();
+
+        foreach (var evt in new[] { bobEvent, aliceEvent })
+        {
+            Assert.Equal(seeded.Id, evt.Id);
+            Assert.Equal(conversation.Id, evt.ConversationId);
+            Assert.Equal(alice.Id, evt.SenderId);
+            Assert.Equal("alice", evt.SenderUsername);
+            Assert.Equal("Fixed text", evt.Text);
+            Assert.NotNull(evt.EditedAt);
+        }
+    }
+
+    [Fact]
+    public async Task EditMessage_UnchangedText_DoesNotEmitMessageEdited()
+    {
+        // Arrange
+        var (alice, aliceCookie) = await SeedAndSignIn("alice@example.com", "Sup3rSecret1!", username: "alice");
+        var (bob, bobCookie) = await SeedAndSignIn("bob@example.com", "Sup3rSecret1!", username: "bob");
+        var conversation = await SeedConversation(alice.Id, bob.Id);
+        var first = await SeedMessage(conversation.Id, alice.Id, "Keep me");
+        var second = await SeedMessage(conversation.Id, alice.Id, "Sentinel before");
+
+        await using var bobHub = await ChatHubClient.ConnectAsync(Factory, bobCookie);
+
+        // Act 1: No-op edit on first message (must NOT emit MessageEdited)
+        var noopResp = await EditMessage(aliceCookie, conversation.Id, first.Id, "  Keep me  ");
+        Assert.Equal(HttpStatusCode.OK, noopResp.StatusCode);
+
+        // Act 2: Sentinel real edit on second message — Bob's very first event must be the sentinel
+        var sentinelResp = await EditMessage(aliceCookie, conversation.Id, second.Id, "Sentinel after");
+        Assert.Equal(HttpStatusCode.OK, sentinelResp.StatusCode);
+
+        // Assert
+        var firstEvent = await bobHub.WaitForEditedMessageAsync();
+        Assert.Equal(second.Id, firstEvent.Id);
+        Assert.Equal("Sentinel after", firstEvent.Text);
+    }
+
     private Task<HttpResponseMessage> SendMessage(string cookie, long conversationId, string text)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
         {
             Content = JsonContent.Create(new SendMessageRequest { Text = text }),
+            Headers = { { "Cookie", cookie } }
+        };
+        return Client.SendAsync(request);
+    }
+
+    private Task<HttpResponseMessage> EditMessage(string cookie, long conversationId, long messageId, string text)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/conversations/{conversationId}/messages/{messageId}")
+        {
+            Content = JsonContent.Create(new EditMessageRequest { Text = text }),
             Headers = { { "Cookie", cookie } }
         };
         return Client.SendAsync(request);

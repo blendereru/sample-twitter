@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import type {
   ConversationResponse,
+  EditMessageRequest,
   MessageResponse,
   StartConversationRequest,
   SendMessageRequest,
@@ -37,6 +38,19 @@ export async function getMessage(conversationId: number, messageId: number): Pro
 export async function sendMessage(conversationId: number, text: string): Promise<MessageResponse> {
   const payload: SendMessageRequest = { text };
   const { data } = await apiClient.post<MessageResponse>(`/conversations/${conversationId}/messages`, payload);
+  return data;
+}
+
+export async function editMessage(
+  conversationId: number,
+  messageId: number,
+  text: string
+): Promise<MessageResponse> {
+  const payload: EditMessageRequest = { text };
+  const { data } = await apiClient.put<MessageResponse>(
+    `/conversations/${conversationId}/messages/${messageId}`,
+    payload
+  );
   return data;
 }
 

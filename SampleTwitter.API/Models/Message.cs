@@ -1,3 +1,5 @@
+using SampleTwitter.API.Exceptions;
+
 namespace SampleTwitter.API.Models;
 
 public class Message
@@ -12,6 +14,7 @@ public class Message
     public string Text { get; private set; } = null!;
     public DateTimeOffset SentAt { get; private set; }
     public DateTimeOffset? ReadAt { get; private set; }
+    public DateTimeOffset? EditedAt { get; private set; }
 
     /// <summary>
     /// Used by EF Core for materialization. Application code must use <see cref="Conversation.SendMessage"/>.
@@ -29,6 +32,51 @@ public class Message
             Text = text,
             SentAt = sentAt
         };
+    }
+
+    internal static string NormalizeText(string? text, string emptyErrorMessage)
+    {
+        var normalizedText = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+        if (normalizedText is null)
+        {
+            throw new EmptyMessageException(emptyErrorMessage);
+        }
+
+        if (normalizedText.Length > MaxTextLength)
+        {
+            throw new ArgumentException(
+                $"Message text cannot exceed {MaxTextLength} characters.",
+                nameof(text));
+        }
+
+        return normalizedText;
+    }
+
+    /// <summary>
+    /// Updates the message text. Only the sender may edit the message.
+    /// Returns <see langword="false"/> if the normalized text is unchanged.
+    /// </summary>
+    public bool Edit(long editorId, string? text, DateTimeOffset? now = null)
+    {
+        if (SenderId != editorId)
+        {
+            throw new ForbiddenException(
+                $"User {editorId} attempted to edit message {Id} owned by user {SenderId}.");
+        }
+
+        var normalizedText = NormalizeText(
+            text,
+            $"User {editorId} attempted to edit message {Id} to be empty.");
+
+        if (string.Equals(normalizedText, Text, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Text = normalizedText;
+        EditedAt = now ?? DateTimeOffset.UtcNow;
+        return true;
     }
 
     internal void MarkRead(DateTimeOffset readAt)

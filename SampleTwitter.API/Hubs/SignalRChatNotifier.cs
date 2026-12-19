@@ -29,6 +29,23 @@ public class SignalRChatNotifier : IChatNotifier
             .MessageReceived(dto);
     }
 
+    public Task MessageEdited(MessageEditedNotification notification, CancellationToken ct = default)
+    {
+        var dto = new MessageResponse(
+            notification.Id,
+            notification.ConversationId,
+            notification.SenderId,
+            notification.SenderUsername,
+            notification.Text,
+            notification.SentAt,
+            notification.ReadAt,
+            notification.EditedAt);
+
+        return _hubContext.Clients
+            .Users(notification.RecipientId.ToString(), notification.SenderId.ToString())
+            .MessageEdited(dto);
+    }
+
     public Task ConversationRead(ConversationReadNotification notification, CancellationToken ct = default)
     {
         var dto = new ConversationReadDto(

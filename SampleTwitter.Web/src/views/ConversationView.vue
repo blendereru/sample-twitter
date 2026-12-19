@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Loader2, Send, Check, CheckCheck, Copy, Clock } from 'lucide-vue-next';
+import { ArrowLeft, Loader2, Send, Check, CheckCheck, Copy, Clock, Pencil, X } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { parseApiError } from '@/api/client';
@@ -26,9 +26,11 @@ const loadingOlder = ref(false);
 const error = ref<string | null>(null);
 const sendError = ref<string | null>(null);
 const bottomAnchorRef = ref<HTMLElement | null>(null);
+const composerInputRef = ref<HTMLTextAreaElement | null>(null);
 const activeMenuMessageId = ref<number | null>(null);
 const loadingMessageDetailsId = ref<number | null>(null);
 const copiedMessageId = ref<number | null>(null);
+const editingMessage = ref<MessageResponse | null>(null);
 
 const remainingChars = computed(() => 1000 - messageText.value.length);
 const canSend = computed(() =>
@@ -112,6 +114,21 @@ function closeMessageMenu() {
   activeMenuMessageId.value = null;
 }
 
+async function startEditing(msg: MessageResponse) {
+  editingMessage.value = msg;
+  messageText.value = msg.text;
+  sendError.value = null;
+  closeMessageMenu();
+  await nextTick();
+  composerInputRef.value?.focus();
+}
+
+function cancelEditing() {
+  editingMessage.value = null;
+  messageText.value = '';
+  sendError.value = null;
+}
+
 async function copyMessageText(msg: MessageResponse) {
   try {
     await navigator.clipboard.writeText(msg.text);
@@ -129,8 +146,12 @@ async function copyMessageText(msg: MessageResponse) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && activeMenuMessageId.value !== null) {
-    closeMessageMenu();
+  if (event.key === 'Escape') {
+    if (activeMenuMessageId.value !== null) {
+      closeMessageMenu();
+    } else if (editingMessage.value !== null) {
+      cancelEditing();
+    }
   }
 }
 
@@ -170,13 +191,37 @@ async function handleLoadOlder() {
 }
 
 function handleInput() {
-  if (messageText.value.trim().length > 0) {
+  if (!editingMessage.value && messageText.value.trim().length > 0) {
     chatStore.notifyTyping(conversationId.value);
   }
 }
 
 async function handleSend() {
   if (!canSend.value) return;
+
+  const targetEdit = editingMessage.value;
+  if (targetEdit) {
+    const trimmed = messageText.value.trim();
+    if (trimmed === targetEdit.text) {
+      cancelEditing();
+      return;
+    }
+
+    sending.value = true;
+    sendError.value = null;
+    try {
+      await chatStore.editMessage(conversationId.value, targetEdit.id, trimmed);
+      editingMessage.value = null;
+      messageText.value = '';
+    } catch (err: unknown) {
+      const parsed = parseApiError(err);
+      sendError.value = parsed.detail || parsed.message || 'Failed to edit message.';
+    } finally {
+      sending.value = false;
+    }
+    return;
+  }
+
   const textToSend = messageText.value;
   messageText.value = '';
   sending.value = true;
@@ -209,6 +254,7 @@ watch(
     if (oldId) {
       chatStore.closeConversation(oldId);
     }
+    cancelEditing();
     void loadThread(newId);
   }
 );
@@ -311,7 +357,7 @@ onUnmounted(() => {
               ? 'bg-sky-500 text-white rounded-br-sm'
               : 'bg-neutral-800 text-neutral-100 rounded-bl-sm',
             msg.pending ? 'opacity-70' : 'cursor-pointer hover:brightness-110',
-            activeMenuMessageId === msg.id ? 'ring-2 ring-white/40' : ''
+            activeMenuMessageId === msg.id || editingMessage?.id === msg.id ? 'ring-2 ring-white/40' : ''
           ]"
         >
           {{ msg.text }}
@@ -336,6 +382,17 @@ onUnmounted(() => {
               v-if="loadingMessageDetailsId === msg.id"
               class="w-3.5 h-3.5 text-neutral-500 animate-spin shrink-0"
             />
+          </div>
+
+          <div
+            v-if="msg.editedAt"
+            class="px-3.5 py-2 text-xs flex items-center gap-2.5 border-b border-neutral-800/80"
+          >
+            <Pencil class="w-4 h-4 text-neutral-400 shrink-0" />
+            <div class="flex flex-col flex-1 min-w-0">
+              <span class="font-semibold text-neutral-200">Edited</span>
+              <span class="text-neutral-400">{{ formatFullReadTime(msg.editedAt) }}</span>
+            </div>
           </div>
 
           <div
@@ -385,6 +442,16 @@ onUnmounted(() => {
           </div>
 
           <button
+            v-if="msg.senderId === authStore.currentUserId && !msg.pending"
+            type="button"
+            @click="startEditing(msg)"
+            class="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-900 flex items-center gap-2.5 transition-colors font-medium cursor-pointer"
+          >
+            <Pencil class="w-3.5 h-3.5 text-neutral-400" />
+            <span>Edit message</span>
+          </button>
+
+          <button
             type="button"
             @click="copyMessageText(msg)"
             class="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-900 flex items-center gap-2.5 transition-colors font-medium cursor-pointer"
@@ -396,6 +463,7 @@ onUnmounted(() => {
 
         <div class="flex items-center gap-1 mt-0.5 px-1 text-[11px] text-neutral-500">
           <span>{{ msg.pending ? 'Sending...' : formatMessageTime(msg.sentAt) }}</span>
+          <span v-if="msg.editedAt && !msg.pending">· Edited</span>
           <template v-if="msg.senderId === authStore.currentUserId && !msg.pending">
             <CheckCheck v-if="isMessageReadByOther(msg)" class="w-3.5 h-3.5 text-sky-400" />
             <Check v-else class="w-3.5 h-3.5 text-neutral-500" />
@@ -412,16 +480,37 @@ onUnmounted(() => {
 
     <!-- Composer -->
     <div class="border-t border-neutral-800 p-3 bg-black shrink-0">
+      <div
+        v-if="editingMessage"
+        class="flex items-center justify-between gap-2 mb-2 px-3 py-2 rounded-xl bg-neutral-900/90 border border-neutral-800 text-xs"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <Pencil class="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <div class="min-w-0">
+            <div class="font-semibold text-sky-400">Editing message</div>
+            <div class="text-neutral-400 truncate">{{ editingMessage.text }}</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          @click="cancelEditing"
+          class="p-1 rounded-full hover:bg-neutral-800 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0"
+          title="Cancel editing"
+        >
+          <X class="w-4 h-4" />
+        </button>
+      </div>
       <div v-if="sendError" class="text-xs text-red-400 mb-2 px-1">
         {{ sendError }}
       </div>
       <form @submit.prevent="handleSend" class="flex items-end gap-2">
         <textarea
+          ref="composerInputRef"
           v-model="messageText"
           @input="handleInput"
           @keydown.enter.exact.prevent="handleSend"
           rows="1"
-          placeholder="Start a new message"
+          :placeholder="editingMessage ? 'Edit message' : 'Start a new message'"
           class="flex-1 bg-neutral-900 border border-neutral-800 rounded-2xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 resize-none focus:outline-none focus:border-sky-500 max-h-32"
         ></textarea>
 
@@ -429,9 +518,10 @@ onUnmounted(() => {
           type="submit"
           :disabled="!canSend"
           class="p-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-          title="Send"
+          :title="editingMessage ? 'Save edit' : 'Send'"
         >
           <Loader2 v-if="sending" class="w-4 h-4 animate-spin" />
+          <Check v-else-if="editingMessage" class="w-4 h-4" />
           <Send v-else class="w-4 h-4" />
         </button>
       </form>

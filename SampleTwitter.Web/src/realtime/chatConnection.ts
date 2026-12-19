@@ -16,6 +16,7 @@ class ChatConnectionManager {
   private startPromise: Promise<void> | null = null;
 
   private messageHandlers = new Set<MessageHandler>();
+  private messageEditedHandlers = new Set<MessageHandler>();
   private readHandlers = new Set<ReadHandler>();
   private typingHandlers = new Set<TypingHandler>();
   private reconnectedHandlers = new Set<ReconnectedHandler>();
@@ -33,6 +34,12 @@ class ChatConnectionManager {
 
     conn.on('MessageReceived', (message: MessageResponse) => {
       for (const handler of this.messageHandlers) {
+        handler(message);
+      }
+    });
+
+    conn.on('MessageEdited', (message: MessageResponse) => {
+      for (const handler of this.messageEditedHandlers) {
         handler(message);
       }
     });
@@ -110,6 +117,11 @@ class ChatConnectionManager {
   onMessageReceived(handler: MessageHandler): () => void {
     this.messageHandlers.add(handler);
     return () => this.messageHandlers.delete(handler);
+  }
+
+  onMessageEdited(handler: MessageHandler): () => void {
+    this.messageEditedHandlers.add(handler);
+    return () => this.messageEditedHandlers.delete(handler);
   }
 
   onConversationRead(handler: ReadHandler): () => void {

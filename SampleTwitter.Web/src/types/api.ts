@@ -263,6 +263,7 @@ export interface MessageResponse {
   text: string;
   sentAt: string;
   readAt?: string | null;
+  editedAt?: string | null;
   pending?: boolean;
 }
 
@@ -280,6 +281,10 @@ export interface StartConversationRequest {
 }
 
 export interface SendMessageRequest {
+  text: string;
+}
+
+export interface EditMessageRequest {
   text: string;
 }
 

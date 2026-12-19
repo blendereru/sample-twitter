@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import {
+  editMessage as apiEditMessage,
   getConversations,
   getMessage as apiGetMessage,
   getMessages,
@@ -65,6 +66,7 @@ export const useChatStore = defineStore('chat', () => {
     listenersBound = true;
 
     chatConnection.onMessageReceived(handleIncomingMessage);
+    chatConnection.onMessageEdited(handleMessageEdited);
     chatConnection.onConversationRead(handleConversationRead);
     chatConnection.onTypingStarted(handleTypingStarted);
     chatConnection.onReconnected(() => {
@@ -374,6 +376,38 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  function applyMessageUpdate(updated: MessageResponse) {
+    const list = messagesByConversation.value[updated.conversationId];
+    if (list) {
+      const idx = list.findIndex((m) => m.id === updated.id);
+      if (idx !== -1) {
+        messagesByConversation.value[updated.conversationId] = list.map((m) =>
+          m.id === updated.id ? updated : m
+        );
+      }
+    }
+
+    const conv = conversations.value.find((c) => c.id === updated.conversationId);
+    if (conv?.lastMessage && conv.lastMessage.id === updated.id) {
+      conv.lastMessage = updated;
+    }
+  }
+
+  function handleMessageEdited(updated: MessageResponse) {
+    applyMessageUpdate(updated);
+  }
+
+  async function editMessage(
+    conversationId: number,
+    messageId: number,
+    rawText: string
+  ): Promise<MessageResponse> {
+    const trimmed = rawText.trim();
+    const updated = await apiEditMessage(conversationId, messageId, trimmed);
+    applyMessageUpdate(updated);
+    return updated;
+  }
+
   async function refreshMessage(
     conversationId: number,
     messageId: number
@@ -382,21 +416,7 @@ export const useChatStore = defineStore('chat', () => {
 
     try {
       const fresh = await apiGetMessage(conversationId, messageId);
-      const list = messagesByConversation.value[conversationId];
-      if (list) {
-        const idx = list.findIndex((m) => m.id === fresh.id);
-        if (idx !== -1) {
-          messagesByConversation.value[conversationId] = list.map((m) =>
-            m.id === fresh.id ? fresh : m
-          );
-        }
-      }
-
-      const conv = conversations.value.find((c) => c.id === conversationId);
-      if (conv?.lastMessage && conv.lastMessage.id === fresh.id) {
-        conv.lastMessage = fresh;
-      }
-
+      applyMessageUpdate(fresh);
       return fresh;
     } catch {
       return null;
@@ -421,6 +441,7 @@ export const useChatStore = defineStore('chat', () => {
     loadOlderMessages,
     refreshMessage,
     sendMessage,
+    editMessage,
     markAsRead,
     notifyTyping,
   };

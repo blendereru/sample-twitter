@@ -68,19 +68,9 @@ public class Conversation
     {
         EnsureParticipant(senderId);
 
-        var normalizedText = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
-
-        if (normalizedText is null)
-        {
-            throw new EmptyMessageException($"User {senderId} attempted to send an empty message in conversation {Id}.");
-        }
-
-        if (normalizedText.Length > Message.MaxTextLength)
-        {
-            throw new ArgumentException(
-                $"Message text cannot exceed {Message.MaxTextLength} characters.",
-                nameof(text));
-        }
+        var normalizedText = Message.NormalizeText(
+            text,
+            $"User {senderId} attempted to send an empty message in conversation {Id}.");
 
         var sentAt = now ?? DateTimeOffset.UtcNow;
         var message = Message.Create(Id, senderId, normalizedText, sentAt);

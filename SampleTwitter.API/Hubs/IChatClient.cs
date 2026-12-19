@@ -5,6 +5,7 @@ namespace SampleTwitter.API.Hubs;
 public interface IChatClient
 {
     Task MessageReceived(MessageResponse message);
+    Task MessageEdited(MessageResponse message);
     Task ConversationRead(ConversationReadDto receipt);
     Task TypingStarted(TypingDto typing);
 }

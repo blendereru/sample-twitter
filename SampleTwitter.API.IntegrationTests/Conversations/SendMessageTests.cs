@@ -35,6 +35,23 @@ public class SendMessageTests : IntegrationTestBase
         Assert.Equal("alice", body.SenderUsername);
         Assert.Equal("Hello Bob!", body.Text);
 
+        Assert.NotNull(response.Headers.Location);
+        Assert.EndsWith(
+            $"/api/conversations/{conversation.Id}/messages/{body.Id}",
+            response.Headers.Location.ToString(),
+            StringComparison.OrdinalIgnoreCase);
+
+        var locationResponse = await Client.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, response.Headers.Location)
+            {
+                Headers = { { "Cookie", aliceCookie } }
+            });
+        Assert.Equal(HttpStatusCode.OK, locationResponse.StatusCode);
+        var fetched = await locationResponse.Content.ReadFromJsonAsync<MessageResponse>();
+        Assert.NotNull(fetched);
+        Assert.Equal(body.Id, fetched.Id);
+        Assert.Equal("Hello Bob!", fetched.Text);
+
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
         var savedMsg = db.Messages.Single(m => m.Id == body.Id);

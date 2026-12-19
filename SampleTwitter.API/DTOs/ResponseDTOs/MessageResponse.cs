@@ -7,4 +7,5 @@ public record MessageResponse(
     string SenderUsername,
     string Text,
     DateTimeOffset SentAt,
-    DateTimeOffset? ReadAt = null);
+    DateTimeOffset? ReadAt = null,
+    DateTimeOffset? EditedAt = null);

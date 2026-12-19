@@ -14,6 +14,7 @@ public sealed class ChatHubClient : IAsyncDisposable
     private readonly HubConnection _connection;
     private readonly Channel<MessageResponse> _messages = Channel.CreateUnbounded<MessageResponse>();
     private readonly Channel<JsonElement> _rawMessages = Channel.CreateUnbounded<JsonElement>();
+    private readonly Channel<MessageResponse> _editedMessages = Channel.CreateUnbounded<MessageResponse>();
     private readonly Channel<ConversationReadDto> _readReceipts = Channel.CreateUnbounded<ConversationReadDto>();
     private readonly Channel<TypingDto> _typingEvents = Channel.CreateUnbounded<TypingDto>();
 
@@ -32,6 +33,7 @@ public sealed class ChatHubClient : IAsyncDisposable
                 _messages.Writer.TryWrite(message);
             }
         });
+        _connection.On<MessageResponse>("MessageEdited", message => _editedMessages.Writer.TryWrite(message));
         _connection.On<ConversationReadDto>("ConversationRead", receipt => _readReceipts.Writer.TryWrite(receipt));
         _connection.On<TypingDto>("TypingStarted", typing => _typingEvents.Writer.TryWrite(typing));
     }
@@ -67,6 +69,9 @@ public sealed class ChatHubClient : IAsyncDisposable
 
     public Task<JsonElement> WaitForRawMessageAsync(TimeSpan? timeout = null)
         => ReadWithTimeoutAsync(_rawMessages.Reader, "MessageReceived (raw)", timeout ?? DefaultTimeout);
+
+    public Task<MessageResponse> WaitForEditedMessageAsync(TimeSpan? timeout = null)
+        => ReadWithTimeoutAsync(_editedMessages.Reader, "MessageEdited", timeout ?? DefaultTimeout);
 
     public Task<ConversationReadDto> WaitForReadReceiptAsync(TimeSpan? timeout = null)
         => ReadWithTimeoutAsync(_readReceipts.Reader, "ConversationRead", timeout ?? DefaultTimeout);

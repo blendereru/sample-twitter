@@ -134,7 +134,8 @@ public class MessagingService : IMessagingService
                         m.Sender.Username,
                         m.Text,
                         m.SentAt,
-                        m.ReadAt))
+                        m.ReadAt,
+                        m.EditedAt))
                     .FirstOrDefault(),
                 c.Messages.Count(m => m.SenderId != currentUserId && m.ReadAt == null)))
             .ToListAsync(ct);
@@ -189,7 +190,8 @@ public class MessagingService : IMessagingService
                     m.Sender.Username,
                     m.Text,
                     m.SentAt,
-                    m.ReadAt))
+                    m.ReadAt,
+                    m.EditedAt))
                 .ToListAsync(ct);
         }
 
@@ -209,7 +211,8 @@ public class MessagingService : IMessagingService
                 m.Sender.Username,
                 m.Text,
                 m.SentAt,
-                m.ReadAt))
+                m.ReadAt,
+                m.EditedAt))
             .ToListAsync(ct);
     }
 
@@ -364,7 +367,8 @@ public class MessagingService : IMessagingService
                 m.Sender.Username,
                 m.Text,
                 m.SentAt,
-                m.ReadAt))
+                m.ReadAt,
+                m.EditedAt))
             .SingleOrDefaultAsync(ct);
 
         if (message is null)
@@ -378,6 +382,96 @@ public class MessagingService : IMessagingService
         }
 
         return message;
+    }
+
+    public async Task<MessageResult> EditMessage(
+        long conversationId,
+        long messageId,
+        long currentUserId,
+        EditMessageRequest request,
+        CancellationToken ct = default)
+    {
+        var conversation = await _applicationContext.Conversations
+            .AsNoTracking()
+            .SingleOrDefaultAsync(c => c.Id == conversationId, ct);
+
+        if (conversation is null)
+        {
+            _logger.LogWarning("Edit message failed — conversation {ConversationId} not found", conversationId);
+            throw new ConversationNotFoundException($"Conversation with id {conversationId} was not found.");
+        }
+
+        if (!conversation.IsParticipant(currentUserId))
+        {
+            _logger.LogWarning(
+                "Edit message forbidden — user {UserId} is not a participant in conversation {ConversationId}",
+                currentUserId,
+                conversationId);
+            throw new ForbiddenException($"User {currentUserId} is not a participant in conversation {conversationId}.");
+        }
+
+        var message = await _applicationContext.Messages
+            .Include(m => m.Sender)
+            .SingleOrDefaultAsync(m => m.Id == messageId && m.ConversationId == conversationId, ct);
+
+        if (message is null)
+        {
+            _logger.LogWarning(
+                "Edit message failed — message {MessageId} not found in conversation {ConversationId}",
+                messageId,
+                conversationId);
+            throw new MessageNotFoundException(
+                $"Message with id {messageId} was not found in conversation {conversationId}.");
+        }
+
+        var changed = message.Edit(currentUserId, request.Text);
+
+        if (changed)
+        {
+            await _applicationContext.SaveChangesAsync(ct);
+
+            _logger.LogInformation(
+                "Message {MessageId} edited in conversation {ConversationId} by user {UserId}",
+                message.Id,
+                conversationId,
+                currentUserId);
+
+            var recipientId = conversation.GetOtherParticipantId(currentUserId);
+
+            try
+            {
+                await _chatNotifier.MessageEdited(
+                    new MessageEditedNotification(
+                        message.Id,
+                        message.ConversationId,
+                        message.SenderId,
+                        message.Sender.Username,
+                        recipientId,
+                        message.Text,
+                        message.SentAt,
+                        message.ReadAt,
+                        message.EditedAt!.Value),
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Failed to push real-time edit notification for message {MessageId} in conversation {ConversationId}",
+                    message.Id,
+                    conversationId);
+            }
+        }
+
+        return new MessageResult(
+            message.Id,
+            message.ConversationId,
+            message.SenderId,
+            message.Sender.Username,
+            message.Text,
+            message.SentAt,
+            message.ReadAt,
+            message.EditedAt);
     }
 
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)
