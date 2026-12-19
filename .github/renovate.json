@@ -1,0 +1,131 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits"
+  ],
+  "timezone": "UTC",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 3,
+  "minimumReleaseAge": "3 days",
+  "labels": [
+    "dependencies"
+  ],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "minimumReleaseAge": null,
+    "schedule": [
+      "at any time"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Group EF Core and Npgsql packages across API and test projects to prevent version drift",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "/^Microsoft\\.EntityFrameworkCore/",
+        "/^Npgsql/"
+      ],
+      "groupName": "EF Core & Npgsql",
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Group ASP.NET Core and Microsoft.Extensions NuGet packages",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "/^Microsoft\\.AspNetCore\\./",
+        "/^Microsoft\\.Extensions\\./"
+      ],
+      "groupName": "ASP.NET Core & Microsoft.Extensions",
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Group Serilog logging packages",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "Serilog",
+        "/^Serilog\\./"
+      ],
+      "groupName": "Serilog",
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Group non-major test dependency updates across test projects",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchFileNames": [
+        "SampleTwitter.API.*Tests/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": ".NET test dependencies"
+    },
+    {
+      "description": "Group non-major frontend devDependency updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "SampleTwitter.Web/**"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Frontend devDependencies (non-major)"
+    },
+    {
+      "description": "Group non-major frontend runtime dependency updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "SampleTwitter.Web/**"
+      ],
+      "matchDepTypes": [
+        "dependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Frontend dependencies (non-major)"
+    },
+    {
+      "description": "Group GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Group Docker base image updates",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "groupName": "Docker images"
+    }
+  ]
+}
