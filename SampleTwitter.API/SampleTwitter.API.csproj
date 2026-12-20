@@ -16,13 +16,13 @@
       <PackageReference Include="MailKit" Version="5.1.1" />
       <PackageReference Include="Mapster" Version="10.0.15" />
       <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-      <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
-      <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+      <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+      <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
         <PrivateAssets>all</PrivateAssets>
         <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       </PackageReference>
-      <PackageReference Include="Npgsql" Version="10.0.4" />
-      <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+      <PackageReference Include="Npgsql" Version="11.0.0" />
+      <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
       <PackageReference Include="Scalar.AspNetCore" Version="3.6.0" />
       <PackageReference Include="SendGrid" Version="9.29.3" />
       <PackageReference Include="SendGrid.Extensions.DependencyInjection" Version="1.0.1" />
