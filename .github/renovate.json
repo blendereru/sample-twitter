@@ -29,6 +29,20 @@
   },
   "packageRules": [
     {
+      "description": "Group non-major test dependency updates across test projects",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchFileNames": [
+        "SampleTwitter.API.*Tests/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": ".NET test dependencies"
+    },
+    {
       "description": "Group EF Core and Npgsql packages across API and test projects to prevent version drift",
       "matchManagers": [
         "nuget"
@@ -63,20 +77,6 @@
       ],
       "groupName": "Serilog",
       "separateMajorMinor": true
-    },
-    {
-      "description": "Group non-major test dependency updates across test projects",
-      "matchManagers": [
-        "nuget"
-      ],
-      "matchFileNames": [
-        "SampleTwitter.API.*Tests/**"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": ".NET test dependencies"
     },
     {
       "description": "Group non-major frontend devDependency updates",
