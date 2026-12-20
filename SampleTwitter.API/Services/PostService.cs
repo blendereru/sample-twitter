@@ -12,11 +12,16 @@ namespace SampleTwitter.API.Services;
 public class PostService : IPostService
 {
     private readonly ApplicationContext _applicationContext;
+    private readonly INotificationService _notificationService;
     private readonly ILogger<PostService> _logger;
 
-    public PostService(ApplicationContext applicationContext, ILogger<PostService> logger)
+    public PostService(
+        ApplicationContext applicationContext,
+        INotificationService notificationService,
+        ILogger<PostService> logger)
     {
         _applicationContext = applicationContext;
+        _notificationService = notificationService;
         _logger = logger;
     }
 
@@ -24,24 +29,30 @@ public class PostService : IPostService
     {
         var post = Post.Create(userId, request.Text, request.ImageUrl, request.ReplyId, quoteId: request.QuoteId);
 
+        long? parentAuthorId = null;
         if (post.ReplyId is not null)
         {
-            var parentExists = await _applicationContext.Posts
-                .AnyAsync(p => p.Id == post.ReplyId, ct);
+            parentAuthorId = await _applicationContext.Posts
+                .Where(p => p.Id == post.ReplyId)
+                .Select(p => (long?)p.UserId)
+                .SingleOrDefaultAsync(ct);
 
-            if (!parentExists)
+            if (parentAuthorId is null)
             {
                 _logger.LogWarning("Reply target post {ReplyId} not found", post.ReplyId);
                 throw new PostNotFoundException($"Post with id {post.ReplyId} was not found.");
             }
         }
 
+        long? quotedAuthorId = null;
         if (post.QuoteId is not null)
         {
-            var quotedExists = await _applicationContext.Posts
-                .AnyAsync(p => p.Id == post.QuoteId, ct);
+            quotedAuthorId = await _applicationContext.Posts
+                .Where(p => p.Id == post.QuoteId)
+                .Select(p => (long?)p.UserId)
+                .SingleOrDefaultAsync(ct);
 
-            if (!quotedExists)
+            if (quotedAuthorId is null)
             {
                 _logger.LogWarning("Quoted target post {QuoteId} not found", post.QuoteId);
                 throw new PostNotFoundException($"Post with id {post.QuoteId} was not found.");
@@ -52,6 +63,16 @@ public class PostService : IPostService
         await _applicationContext.SaveChangesAsync(ct);
 
         _logger.LogInformation("Post {PostId} created by user {UserId}", post.Id, userId);
+
+        if (post.ReplyId is not null && parentAuthorId.HasValue)
+        {
+            await _notificationService.NotifyReply(parentAuthorId.Value, userId, post.ReplyId.Value, post.Id, ct);
+        }
+
+        if (post.QuoteId is not null && quotedAuthorId.HasValue)
+        {
+            await _notificationService.NotifyQuote(quotedAuthorId.Value, userId, post.QuoteId.Value, post.Id, ct);
+        }
 
         return new CreatePostResult(
             post.Id,
@@ -144,6 +165,8 @@ public class PostService : IPostService
         await _applicationContext.SaveChangesAsync(ct);
 
         _logger.LogInformation("Post {PostId} deleted by user {UserId}", post.Id, userId);
+
+        await _notificationService.RemoveNotificationsForPost(post.Id, ct);
     }
 
     public async Task<RepostResult> Repost(long postId, long userId, CancellationToken ct = default)
@@ -191,6 +214,8 @@ public class PostService : IPostService
 
         _logger.LogInformation("Post {PostId} reposted by user {UserId}", postId, userId);
 
+        await _notificationService.NotifyRepost(post.UserId, userId, post.Id, ct);
+
         return new RepostResult(repost.PostId, repost.UserId, repost.CreatedAt);
     }
 
@@ -210,6 +235,8 @@ public class PostService : IPostService
         await _applicationContext.SaveChangesAsync(ct);
 
         _logger.LogInformation("Repost for post {PostId} by user {UserId} undone", postId, userId);
+
+        await _notificationService.RemoveRepostNotification(userId, postId, ct);
     }
 
     public async Task<List<RepostFeedResult>> GetRepostFeed(long userId, long? viewerUserId = null, CancellationToken ct = default)

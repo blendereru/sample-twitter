@@ -306,3 +306,41 @@ export interface TypingDto {
   conversationId: number;
   userId: number;
 }
+
+export type NotificationType = 'Reply' | 'Quote' | 'Repost';
+
+export interface NotificationActorDto {
+  id: number;
+  username: string;
+  imageUrl?: string | null;
+}
+
+export interface NotificationPostSnippetDto {
+  id: number;
+  text?: string | null;
+  imageUrl?: string | null;
+}
+
+export interface NotificationResponse {
+  id: number;
+  type: NotificationType;
+  actor: NotificationActorDto;
+  targetPost: NotificationPostSnippetDto;
+  sourcePost?: NotificationPostSnippetDto | null;
+  createdAt: string;
+  readAt?: string | null;
+}
+
+export interface NotificationUnreadCountResponse {
+  unreadCount: number;
+}
+
+export interface NotificationRemovedDto {
+  notificationId: number;
+  wasUnread: boolean;
+}
+
+export interface NotificationsReadDto {
+  notificationId?: number | null;
+  readAt: string;
+}

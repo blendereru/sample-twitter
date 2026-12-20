@@ -4,11 +4,13 @@ import { Home, Hash, Bell, Mail, Bookmark, User, Twitter, Feather, LogIn, UserPl
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
+import { useNotificationStore } from '@/stores/notifications';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const chatStore = useChatStore();
+const notificationStore = useNotificationStore();
 const signingOut = ref(false);
 
 const profilePath = computed(() => {
@@ -18,7 +20,7 @@ const profilePath = computed(() => {
 const navItems = computed(() => [
   { name: 'Home', path: '/', icon: Home, badge: 0 },
   { name: 'Explore', path: '/#explore', icon: Hash, badge: 0 },
-  { name: 'Notifications', path: '/#notifications', icon: Bell, badge: 0 },
+  { name: 'Notifications', path: '/notifications', icon: Bell, badge: notificationStore.unreadCount },
   { name: 'Messages', path: '/messages', icon: Mail, badge: chatStore.totalUnreadCount },
   { name: 'Bookmarks', path: '/bookmarks', icon: Bookmark, badge: 0 },
   { name: 'Profile', path: profilePath.value, icon: User, badge: 0 },

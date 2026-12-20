@@ -16,6 +16,7 @@ public class ApplicationContext : DbContext
     public DbSet<Follow> Follows { get; set; } = null!;
     public DbSet<Conversation> Conversations { get; set; } = null!;
     public DbSet<Message> Messages { get; set; } = null!;
+    public DbSet<Notification> Notifications { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -171,6 +172,43 @@ public class ApplicationContext : DbContext
                 .IsDescending(false, true, true);
 
             builder.HasQueryFilter(m => !m.IsDeleted);
+        });
+
+        modelBuilder.Entity<Notification>(builder =>
+        {
+            builder.HasOne(n => n.Recipient)
+                .WithMany()
+                .HasForeignKey(n => n.RecipientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.HasOne(n => n.Actor)
+                .WithMany()
+                .HasForeignKey(n => n.ActorId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.HasOne(n => n.TargetPost)
+                .WithMany()
+                .HasForeignKey(n => n.TargetPostId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.HasOne(n => n.SourcePost)
+                .WithMany()
+                .HasForeignKey(n => n.SourcePostId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Property(n => n.Type)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            builder.HasIndex(n => new { n.RecipientId, n.CreatedAt, n.Id })
+                .IsDescending(false, true, true);
+
+            builder.HasIndex(n => new { n.RecipientId, n.ReadAt });
+            builder.HasIndex(n => new { n.ActorId, n.TargetPostId, n.Type });
+            builder.HasIndex(n => n.SourcePostId);
+
+            builder.HasQueryFilter(n => !n.TargetPost.IsDeleted && (n.SourcePostId == null || !n.SourcePost!.IsDeleted));
         });
     }
 }

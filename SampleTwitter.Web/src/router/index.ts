@@ -10,6 +10,7 @@ import PostDetailView from '@/views/PostDetailView.vue';
 import BookmarksView from '@/views/BookmarksView.vue';
 import MessagesView from '@/views/MessagesView.vue';
 import ConversationView from '@/views/ConversationView.vue';
+import NotificationsView from '@/views/NotificationsView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -48,6 +49,11 @@ const router = createRouter({
       path: '/bookmarks',
       name: 'bookmarks',
       component: BookmarksView,
+    },
+    {
+      path: '/notifications',
+      name: 'notifications',
+      component: NotificationsView,
     },
     {
       path: '/messages',

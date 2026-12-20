@@ -29,7 +29,8 @@ const bottomAnchorRef = ref<HTMLElement | null>(null);
 const composerInputRef = ref<HTMLTextAreaElement | null>(null);
 const activeMenuMessageId = ref<number | null>(null);
 const loadingMessageDetailsId = ref<number | null>(null);
-const copiedMessageId = ref<number | null>(null);
+const toastMessage = ref<string | null>(null);
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const editingMessage = ref<MessageResponse | null>(null);
 const deletingMessage = ref<MessageResponse | null>(null);
 const isDeleting = ref(false);
@@ -171,17 +172,23 @@ async function confirmDelete() {
   }
 }
 
+function showToast(message: string) {
+  toastMessage.value = message;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+  }
+  toastTimer = setTimeout(() => {
+    toastMessage.value = null;
+    toastTimer = null;
+  }, 2000);
+}
+
 async function copyMessageText(msg: MessageResponse) {
   try {
     await navigator.clipboard.writeText(msg.text);
-    copiedMessageId.value = msg.id;
-    setTimeout(() => {
-      if (copiedMessageId.value === msg.id) {
-        copiedMessageId.value = null;
-      }
-    }, 1500);
+    showToast('Text copied to clipboard');
   } catch {
-    // Clipboard access may be blocked in non-HTTPS contexts.
+    showToast('Failed to copy text');
   } finally {
     closeMessageMenu();
   }
@@ -325,6 +332,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
   window.removeEventListener('click', closeMessageMenu);
   window.removeEventListener('keydown', handleKeydown);
   chatStore.closeConversation(conversationId.value);
@@ -516,7 +527,7 @@ onUnmounted(() => {
             class="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-900 flex items-center gap-2.5 transition-colors font-medium cursor-pointer"
           >
             <Copy class="w-3.5 h-3.5 text-neutral-400" />
-            <span>{{ copiedMessageId === msg.id ? 'Copied!' : 'Copy text' }}</span>
+            <span>Copy text</span>
           </button>
 
           <button
@@ -641,6 +652,28 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+    </Teleport>
+
+    <!-- Toast Notification -->
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 translate-y-2"
+        enter-to-class="opacity-100 translate-y-0"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 translate-y-2"
+      >
+        <div
+          v-if="toastMessage"
+          role="status"
+          aria-live="polite"
+          class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex items-center gap-2 px-4 py-2.5 rounded-full bg-sky-500 text-white text-sm font-semibold shadow-lg"
+        >
+          <Check class="w-4 h-4 shrink-0" />
+          <span>{{ toastMessage }}</span>
+        </div>
+      </Transition>
     </Teleport>
   </main>
 </template>

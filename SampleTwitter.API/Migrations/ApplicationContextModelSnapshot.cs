@@ -171,6 +171,53 @@ namespace SampleTwitter.API.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("SampleTwitter.API.Models.Notification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ActorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("RecipientId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SourcePostId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TargetPostId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourcePostId");
+
+                    b.HasIndex("TargetPostId");
+
+                    b.HasIndex("RecipientId", "ReadAt");
+
+                    b.HasIndex("ActorId", "TargetPostId", "Type");
+
+                    b.HasIndex("RecipientId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("Notifications");
+                });
+
             modelBuilder.Entity("SampleTwitter.API.Models.PasswordResetToken", b =>
                 {
                     b.Property<long>("Id")
@@ -404,6 +451,40 @@ namespace SampleTwitter.API.Migrations
                     b.Navigation("Conversation");
 
                     b.Navigation("Sender");
+                });
+
+            modelBuilder.Entity("SampleTwitter.API.Models.Notification", b =>
+                {
+                    b.HasOne("SampleTwitter.API.Models.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SampleTwitter.API.Models.User", "Recipient")
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SampleTwitter.API.Models.Post", "SourcePost")
+                        .WithMany()
+                        .HasForeignKey("SourcePostId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SampleTwitter.API.Models.Post", "TargetPost")
+                        .WithMany()
+                        .HasForeignKey("TargetPostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Recipient");
+
+                    b.Navigation("SourcePost");
+
+                    b.Navigation("TargetPost");
                 });
 
             modelBuilder.Entity("SampleTwitter.API.Models.PasswordResetToken", b =>
