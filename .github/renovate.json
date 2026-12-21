@@ -2,9 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":dependencyDashboard",
     ":semanticCommits"
   ],
+  "dependencyDashboard": false,
   "timezone": "UTC",
   "schedule": [
     "before 6am on monday"
@@ -126,6 +126,13 @@
         "docker-compose"
       ],
       "groupName": "Docker images"
+    },
+    {
+      "description": "Disable major version updates to keep PRs focused on non-major and security updates",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ]
 }
